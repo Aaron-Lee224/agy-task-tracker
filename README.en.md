@@ -17,7 +17,7 @@
 When Antigravity executes file edits or shell commands, you can already see what actions run — the real black box is **thinking & planning**, where the UI often sits on a vague `Working` spinner.
 
 **`agy-task-tracker v2.0`** focuses directly on what matters:
-- **Live Thinking & Planning Feed (Default Side Pane View)**: Shows a pulsing live thinking timer whenever the model is reasoning, plus every thinking/planning entry of the current turn linked to its **Planned actions →**.
+- **Live Thinking & Planning Feed with Language Switcher (`中文 / Orig / EN`)**: Shows a pulsing live thinking timer whenever the model is reasoning, every thinking/planning entry linked to **Planned actions →**, plus built-in cached translation (zero API key) with both global `中文 / Orig / EN` toggle and per-card original/translated comparison.
 - **Clear Task Progress & Steps**: Syncs `update_steps` checklists and `update_focus` headlines with a live progress bar, or auto-infers 4 clean stages when no checklist is emitted.
 - **Unified Color-Coded Native Chat Flow (`v2.2.1`)**: Uses Antigravity's native colored GitHub Alerts with distinct state icons (**🔵 Planning `[!NOTE]` `🧠` → 🟣 Executing `[!IMPORTANT]` `⚡` → 🟡 Waiting `[!WARNING]` `⏳` → 🟢 Done `[!TIP]` `✅` → 🔴 Error `[!CAUTION]` `❌`**) instead of the plain white `update_steps` box, backed by `scripts/step-stats.mjs` for 100% factual per-step duration and token usage (new input / cache read / output).
 - **Color-Shifting Side Pane with Per-Step Token & Time Badges**: Hero card dynamically shifts gradient accent colors and state icons, and every thinking/planning entry displays exact `⏱ duration` and `🪙 in / cache / out` token pills.

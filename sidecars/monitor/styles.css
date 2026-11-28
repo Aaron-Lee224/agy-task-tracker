@@ -581,6 +581,52 @@ html, body {
   color: var(--purple);
 }
 
+/* Thinking Content Language Switcher */
+.think-lang-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.think-lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.think-lang-btn:hover { color: var(--text); }
+
+.think-lang-btn.is-active {
+  background: var(--purple);
+  color: #ffffff;
+}
+
+.think-lang-chip {
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.think-lang-chip:hover { border-color: var(--purple); color: var(--purple); }
+.think-lang-chip.is-translated { background: var(--purple-soft); color: var(--purple); border-color: transparent; }
+.think-lang-chip.is-loading { opacity: 0.7; cursor: wait; }
+.think-lang-chip.is-err { background: var(--red-soft); color: var(--red); border-color: transparent; }
+
 /* Live Thinking Banner */
 .live-thinking-banner {
   margin-bottom: 10px;

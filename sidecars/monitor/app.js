@@ -19,6 +19,13 @@
       subagentsTitle: "并行子代理",
       tabThinking: "思考与规划",
       tabOps: "操作明细",
+      tlangZh: "中文",
+      tlangOrig: "原文",
+      tlangEn: "EN",
+      translating: "翻译中...",
+      translatedBadge: "译文 · 看原文",
+      origBadge: "原文 · 看译文",
+      retryTranslate: "翻译失败 · 重试",
       thinkingEmpty: "暂无本轮思考与规划记录；模型开始推理后会自动实时呈现",
       timelineEmpty: "暂无工具调用记录",
       liveThinkingTitle: "模型正在深度思考与规划下一步...",
@@ -86,6 +93,13 @@
       subagentsTitle: "Subagents",
       tabThinking: "Thinking & Plan",
       tabOps: "Operations",
+      tlangZh: "中文",
+      tlangOrig: "Orig",
+      tlangEn: "EN",
+      translating: "Translating…",
+      translatedBadge: "Translated · Orig",
+      origBadge: "Orig · Translate",
+      retryTranslate: "Retry",
       thinkingEmpty: "No thinking entries in this turn yet; reasoning appears here in real time.",
       timelineEmpty: "No tool calls yet",
       liveThinkingTitle: "Model is thinking & planning the next step…",
@@ -142,6 +156,7 @@
 
   const state = {
     lang: loadSaved("agy_tt_lang", "zh"),
+    thinkLang: loadSaved("agy_tt_think_lang", "zh"), // zh | original | en
     themeMode: loadSaved("agy_tt_theme", "auto"),
     activeTab: "thinking", // thinking | ops
     filter: "all",
@@ -149,6 +164,8 @@
     lastHostConvId: "",
     expandedOps: new Set(),
     expandedThoughts: new Set(),
+    perCardOrigToggle: new Set(), // thought ids manually toggled to opposite of global thinkLang
+    translations: new Map(), // `${targetLang}:${id}` -> { text, status: 'ok'|'loading'|'err', translated }
     lastData: null,
     serverOffsetMs: 0,
     pollTimer: null
@@ -204,6 +221,9 @@
     $("subagents-title").textContent = t("subagentsTitle");
     $("tab-thinking-label").textContent = t("tabThinking");
     $("tab-ops-label").textContent = t("tabOps");
+    $("tlang-zh").textContent = t("tlangZh");
+    $("tlang-orig").textContent = t("tlangOrig");
+    $("tlang-en").textContent = t("tlangEn");
     $("thinking-empty").textContent = t("thinkingEmpty");
     $("timeline-empty").textContent = t("timelineEmpty");
     $("flt-all").textContent = t("fltAll");
@@ -224,7 +244,70 @@
     $("tab-ops").classList.toggle("is-active", !isThinking);
     $("panel-thinking").classList.toggle("hidden", !isThinking);
     $("panel-ops").classList.toggle("hidden", isThinking);
+    $("think-lang-bar").classList.toggle("hidden", !isThinking);
     $("ops-filter-bar").classList.toggle("hidden", isThinking);
+  }
+
+  function applyThinkLangButtons() {
+    document.querySelectorAll(".think-lang-btn").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.tlang === state.thinkLang);
+    });
+  }
+
+  function looksAlreadyTarget(text, targetLang) {
+    const s = String(text || "");
+    const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    const latin = (s.match(/[A-Za-z]/g) || []).length;
+    if (targetLang === "zh") return cjk >= 4 && cjk * 3 >= latin;
+    if (targetLang === "en") return latin >= 4 && cjk === 0;
+    return true;
+  }
+
+  async function requestTranslations(entries, targetLang) {
+    if (targetLang !== "zh" && targetLang !== "en") return;
+    const toFetch = [];
+    for (const entry of entries) {
+      const sourceText = entry.fullText || (Array.isArray(entry.paragraphs) ? entry.paragraphs.join("\n\n") : entry.summary || "");
+      if (!sourceText.trim() || looksAlreadyTarget(sourceText, targetLang)) continue;
+      const cacheKey = `${targetLang}:${entry.id}`;
+      const cur = state.translations.get(cacheKey);
+      if (cur && (cur.status === "ok" || cur.status === "loading" || cur.status === "err")) continue;
+      state.translations.set(cacheKey, { text: "", status: "loading", translated: false });
+      toFetch.push({ id: entry.id, text: sourceText });
+      if (entry.heading && !looksAlreadyTarget(entry.heading, targetLang)) {
+        const hKey = `${targetLang}:h:${entry.id}`;
+        if (!state.translations.has(hKey)) {
+          state.translations.set(hKey, { text: "", status: "loading", translated: false });
+          toFetch.push({ id: `h:${entry.id}`, text: entry.heading });
+        }
+      }
+    }
+    if (toFetch.length === 0) return;
+    try {
+      const fetcher = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+      const res = await fetcher("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetLang, items: toFetch.slice(0, 12) })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const map = data?.results || {};
+      for (const item of toFetch.slice(0, 12)) {
+        const r = map[item.id];
+        const cacheKey = `${targetLang}:${item.id}`;
+        if (r && r.ok && typeof r.text === "string" && r.text.trim()) {
+          state.translations.set(cacheKey, { text: r.text.trim(), status: "ok", translated: Boolean(r.translated) });
+        } else {
+          state.translations.set(cacheKey, { text: "", status: "err", translated: false });
+        }
+      }
+    } catch {
+      for (const item of toFetch.slice(0, 12)) {
+        state.translations.set(`${targetLang}:${item.id}`, { text: "", status: "err", translated: false });
+      }
+    }
+    if (state.lastData) renderSnapshot(state.lastData);
   }
 
   function getHostConversationId() {
@@ -350,17 +433,51 @@
 
     emptyEl.classList.add("hidden");
     const reversed = entries.slice().reverse();
+    if (state.thinkLang === "zh" || state.thinkLang === "en") {
+      void requestTranslations(reversed, state.thinkLang);
+    }
+
     listEl.innerHTML = reversed
       .map((entry, revIdx) => {
         const seqNum = entries.length - revIdx;
         const isLatest = revIdx === 0;
         const expanded = state.expandedThoughts.has(entry.id) || isLatest;
-        const paras = Array.isArray(entry.paragraphs) && entry.paragraphs.length > 0
+        const origParas = Array.isArray(entry.paragraphs) && entry.paragraphs.length > 0
           ? entry.paragraphs
           : [entry.summary || entry.fullText || ""];
-        const totalChars = paras.reduce((acc, p) => acc + p.length, 0);
-        const canToggle = totalChars > 180 || paras.length > 2;
-        const bodyHtml = paras.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+        const origFull = entry.fullText || origParas.join("\n\n");
+
+        const wantTarget = state.thinkLang === "zh" || state.thinkLang === "en" ? state.thinkLang : "";
+        const cardFlipped = state.perCardOrigToggle.has(entry.id);
+        const effectiveTarget = wantTarget
+          ? (cardFlipped ? "" : wantTarget)
+          : (cardFlipped ? (state.lang === "en" ? "en" : "zh") : "");
+
+        let displayParas = origParas;
+        let displayHeading = entry.heading || "";
+        let langChipHtml = "";
+
+        if (effectiveTarget && !looksAlreadyTarget(origFull, effectiveTarget)) {
+          const tr = state.translations.get(`${effectiveTarget}:${entry.id}`);
+          const hTr = state.translations.get(`${effectiveTarget}:h:${entry.id}`);
+          if (tr?.status === "ok" && tr.text) {
+            displayParas = tr.text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+            if (hTr?.status === "ok" && hTr.text) displayHeading = hTr.text;
+            langChipHtml = `<button type="button" class="think-lang-chip is-translated" data-toggle-lang="${escapeHtml(entry.id)}">${escapeHtml(t("translatedBadge"))}</button>`;
+          } else if (tr?.status === "loading") {
+            langChipHtml = `<span class="think-lang-chip is-loading">${escapeHtml(t("translating"))}</span>`;
+          } else if (tr?.status === "err") {
+            langChipHtml = `<button type="button" class="think-lang-chip is-err" data-retry-lang="${escapeHtml(entry.id)}" data-retry-target="${effectiveTarget}">${escapeHtml(t("retryTranslate"))}</button>`;
+          }
+        } else if (wantTarget && cardFlipped && !looksAlreadyTarget(origFull, wantTarget)) {
+          langChipHtml = `<button type="button" class="think-lang-chip" data-toggle-lang="${escapeHtml(entry.id)}">${escapeHtml(t("origBadge"))}</button>`;
+        } else if (!wantTarget && !looksAlreadyTarget(origFull, state.lang === "en" ? "en" : "zh")) {
+          langChipHtml = `<button type="button" class="think-lang-chip" data-toggle-lang="${escapeHtml(entry.id)}">${escapeHtml(t("origBadge"))}</button>`;
+        }
+
+        const totalChars = displayParas.reduce((acc, p) => acc + p.length, 0);
+        const canToggle = totalChars > 180 || displayParas.length > 2;
+        const bodyHtml = displayParas.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
         const actions = Array.isArray(entry.nextActions) ? entry.nextActions : [];
         let actionsHtml = "";
         if (actions.length > 0) {
@@ -394,11 +511,11 @@
             <div class="think-head">
               <span class="think-badge">${stepGlyph} ${escapeHtml(t("thinkStepPrefix"))}${seqNum}</span>
               <div class="think-meta-pills">
-                ${durPill}${tokPill}${outPill}
+                ${langChipHtml}${durPill}${tokPill}${outPill}
                 <span class="think-time">${formatClock(entry.createdAt)}</span>
               </div>
             </div>
-            ${entry.heading ? `<div class="think-heading">${escapeHtml(entry.heading)}</div>` : ""}
+            ${displayHeading ? `<div class="think-heading">${escapeHtml(displayHeading)}</div>` : ""}
             <div class="think-body ${!expanded && canToggle ? "is-clamped" : ""}">${bodyHtml}</div>
             ${canToggle ? `<div class="think-expand-hint">${escapeHtml(expanded ? t("collapseText") : t("expandMore"))}</div>` : ""}
             ${actionsHtml}
@@ -750,7 +867,48 @@
     });
   });
 
+  document.querySelectorAll(".think-lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.thinkLang = btn.dataset.tlang || "zh";
+      state.perCardOrigToggle.clear();
+      savePref("agy_tt_think_lang", state.thinkLang);
+      applyThinkLangButtons();
+      if (state.lastData) renderSnapshot(state.lastData);
+    });
+  });
+
   $("thinking-list").addEventListener("click", (e) => {
+    const toggleBtn = e.target.closest("[data-toggle-lang]");
+    if (toggleBtn) {
+      e.stopPropagation();
+      const id = toggleBtn.dataset.toggleLang;
+      if (state.perCardOrigToggle.has(id)) state.perCardOrigToggle.delete(id);
+      else state.perCardOrigToggle.add(id);
+      if (state.lastData) {
+        const entries = state.lastData.snapshot?.thinkingEntries || [];
+        const target = state.thinkLang === "original" ? (state.lang === "en" ? "en" : "zh") : state.thinkLang;
+        if (target === "zh" || target === "en") {
+          const hit = entries.find((item) => item.id === id);
+          if (hit) void requestTranslations([hit], target);
+        }
+        renderSnapshot(state.lastData);
+      }
+      return;
+    }
+    const retryBtn = e.target.closest("[data-retry-lang]");
+    if (retryBtn) {
+      e.stopPropagation();
+      const id = retryBtn.dataset.retryLang;
+      const target = retryBtn.dataset.retryTarget || "zh";
+      state.translations.delete(`${target}:${id}`);
+      state.translations.delete(`${target}:h:${id}`);
+      if (state.lastData) {
+        const hit = (state.lastData.snapshot?.thinkingEntries || []).find((item) => item.id === id);
+        if (hit) void requestTranslations([hit], target);
+        renderSnapshot(state.lastData);
+      }
+      return;
+    }
     const card = e.target.closest(".think-card");
     if (!card || !card.dataset.thinkId) return;
     const id = card.dataset.thinkId;
@@ -781,6 +939,7 @@
 
   applyStaticLabels();
   applyActiveTab();
+  applyThinkLangButtons();
   setInterval(updateTimers, 250);
   setInterval(() => {
     if (state.themeMode === "auto") applyTheme();

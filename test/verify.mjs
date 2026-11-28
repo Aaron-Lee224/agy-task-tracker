@@ -5,6 +5,7 @@ import path from "node:path";
 import { applyHookEvent } from "../hooks/progress-hook.mjs";
 import { getProgressPayload } from "../lib/progress-aggregator.mjs";
 import { parseTranscriptFile } from "../lib/transcript-parser.mjs";
+import { detectTextLang, translateText } from "../lib/translator.mjs";
 import { createStandaloneServer } from "../sidecars/monitor/server.mjs";
 
 const tmpStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-tt-test-"));
@@ -116,6 +117,27 @@ const parsedMulti = parseTranscriptFile(multiTurnTxPath);
 assert.equal(parsedMulti.steps.length, 0);
 assert.equal(parsedMulti.focusMilestones.length, 1);
 assert.equal(parsedMulti.focusMilestones[0].title, "【思考规划】正在分析第二轮任务");
+
+// 1c. Verify thinking-content translator language detection and caching (offline-safe mock)
+assert.equal(detectTextLang("Initial assumption assumed control over the UI pill."), "en");
+assert.equal(detectTextLang("当前正在排查登录超时问题并准备修复。"), "zh");
+let callCount = 0;
+const mockTranslator = async (txt, lang) => {
+  callCount += 1;
+  return { text: `[${lang}] ${txt}`, provider: "mock" };
+};
+const tr1 = await translateText("Hello reasoning world", "zh", { customTranslator: mockTranslator });
+assert.equal(tr1.ok, true);
+assert.equal(tr1.translated, true);
+assert.equal(tr1.cached, false);
+assert.equal(tr1.text, "[zh] Hello reasoning world");
+const tr2 = await translateText("Hello reasoning world", "zh", { customTranslator: mockTranslator });
+assert.equal(tr2.ok, true);
+assert.equal(tr2.cached, true);
+assert.equal(callCount, 1);
+const trSame = await translateText("已经是中文内容，无需重复翻译", "zh", { customTranslator: mockTranslator });
+assert.equal(trSame.translated, false);
+assert.equal(callCount, 1);
 
 // 2. Verify lifecycle hooks + transcript fusion
 applyHookEvent(
