@@ -21,6 +21,7 @@ const INCLUDE_ENTRIES = [
   "hooks",
   "lib",
   "rules",
+  "scripts/step-stats.mjs",
   "sidecars",
   "skills"
 ];

@@ -378,11 +378,25 @@
               <span class="think-action-chip">${escapeHtml(t("thinkFinalReply"))}</span>
             </div>`;
         }
+        const durPill = entry.durationMs > 0
+          ? `<span class="think-pill is-dur">⏱ ${escapeHtml(formatDurationShort(entry.durationMs))}</span>`
+          : "";
+        const tok = entry.tokens || {};
+        const tokPill = (tok.input > 0 || tok.cacheRead > 0)
+          ? `<span class="think-pill is-tok" title="新增输入 / 缓存命中">🪙 ${state.lang === "zh" ? "入" : "in"} ${formatTokens(tok.input)}${tok.cacheRead > 0 ? ` · ${state.lang === "zh" ? "缓" : "cache"} ${formatTokens(tok.cacheRead)}` : ""}</span>`
+          : "";
+        const outPill = tok.output > 0
+          ? `<span class="think-pill is-out">${state.lang === "zh" ? "出" : "out"} ${formatTokens(tok.output)}</span>`
+          : "";
+        const stepGlyph = entry.isFinalResponse ? "✅" : isLatest ? "🧠" : "💡";
         return `
           <article class="think-card ${isLatest ? "is-latest" : ""}" data-think-id="${escapeHtml(entry.id)}">
             <div class="think-head">
-              <span class="think-badge">● ${escapeHtml(t("thinkStepPrefix"))}${seqNum}</span>
-              <span class="think-time">${formatClock(entry.createdAt)}</span>
+              <span class="think-badge">${stepGlyph} ${escapeHtml(t("thinkStepPrefix"))}${seqNum}</span>
+              <div class="think-meta-pills">
+                ${durPill}${tokPill}${outPill}
+                <span class="think-time">${formatClock(entry.createdAt)}</span>
+              </div>
             </div>
             ${entry.heading ? `<div class="think-heading">${escapeHtml(entry.heading)}</div>` : ""}
             <div class="think-body ${!expanded && canToggle ? "is-clamped" : ""}">${bodyHtml}</div>
@@ -404,8 +418,21 @@
     pill.className = `live-pill ${phase === "error" ? "is-error" : isBusy ? "is-busy" : "is-live"}`;
     $("live-pill-text").textContent = isBusy ? t("busy") : t("connected");
 
+    const PHASE_GLYPHS = {
+      idle: "💤",
+      thinking: "🧠",
+      running_tool: "⚡",
+      waiting_user: "⏳",
+      finalizing: "✨",
+      done: "✅",
+      error: "❌",
+      canceled: "⏹️"
+    };
+
     const hero = $("hero-card");
     hero.className = `card hero-card phase-${phase}`;
+    const glyphEl = $("phase-glyph");
+    if (glyphEl) glyphEl.textContent = PHASE_GLYPHS[phase] || "●";
     $("phase-label").textContent = phases[phase] || phase;
     $("phase-timer").classList.toggle("hidden", !(phase === "thinking" || phase === "finalizing"));
 

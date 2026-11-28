@@ -71,14 +71,20 @@ const txLines = [
 ];
 fs.writeFileSync(fakeTxPath, txLines.join("\n") + "\n", "utf8");
 
-// 1. Verify transcript parser extracts full thinking & planning stream
+// 1. Verify transcript parser extracts full thinking & planning stream + per-step tokens & duration
 const parsedTx = parseTranscriptFile(fakeTxPath);
 assert.equal(parsedTx.thinkingEntries.length, 2);
 assert.equal(parsedTx.thinkingEntries[0].heading, "定位登录超时原因");
 assert.equal(parsedTx.thinkingEntries[0].nextActions.length, 1);
 assert.equal(parsedTx.thinkingEntries[0].nextActions[0].zh, "读取文件 auth.js");
+assert.equal(parsedTx.thinkingEntries[0].tokens.input, 1200);
+assert.equal(parsedTx.thinkingEntries[0].tokens.cacheRead, 18000);
+assert.equal(parsedTx.thinkingEntries[0].tokens.output, 320);
+assert.ok(parsedTx.thinkingEntries[0].durationMs > 0);
 assert.equal(parsedTx.thinkingEntries[1].nextActions.length, 2);
+assert.equal(parsedTx.thinkingEntries[1].tokens.output, 410);
 assert.equal(parsedTx.metrics.inputTokens, 20700);
+assert.equal(parsedTx.metrics.turnOutputTokens, 730);
 
 // 2. Verify lifecycle hooks + transcript fusion
 applyHookEvent(

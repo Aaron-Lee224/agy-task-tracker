@@ -178,13 +178,76 @@ html, body {
 }
 
 /* Hero Progress Card */
-.hero-card { border-left: 3px solid var(--text-muted); transition: border-color 0.2s ease; }
-.hero-card.phase-thinking { border-left-color: var(--purple); }
-.hero-card.phase-running_tool { border-left-color: var(--amber); }
-.hero-card.phase-waiting_user { border-left-color: var(--purple); }
-.hero-card.phase-finalizing { border-left-color: var(--accent); }
-.hero-card.phase-done { border-left-color: var(--green); }
-.hero-card.phase-error { border-left-color: var(--red); }
+.hero-card { border-left: 4px solid var(--text-muted); transition: border-color 0.25s ease, background 0.25s ease; }
+.hero-card.phase-thinking {
+  border-left-color: var(--purple);
+  background: linear-gradient(135deg, var(--purple-soft) 0%, var(--surface) 42%);
+}
+.hero-card.phase-running_tool {
+  border-left-color: var(--amber);
+  background: linear-gradient(135deg, var(--amber-soft) 0%, var(--surface) 42%);
+}
+.hero-card.phase-waiting_user {
+  border-left-color: var(--purple);
+  background: linear-gradient(135deg, var(--purple-soft) 0%, var(--surface) 42%);
+}
+.hero-card.phase-finalizing {
+  border-left-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent-soft) 0%, var(--surface) 42%);
+}
+.hero-card.phase-done {
+  border-left-color: var(--green);
+  background: linear-gradient(135deg, var(--green-soft) 0%, var(--surface) 38%);
+}
+.hero-card.phase-error {
+  border-left-color: var(--red);
+  background: linear-gradient(135deg, var(--red-soft) 0%, var(--surface) 42%);
+}
+
+.phase-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 13px;
+  background: var(--surface-subtle);
+  flex-shrink: 0;
+}
+
+.phase-thinking .phase-glyph { background: var(--purple-soft); animation: pulse 1.2s infinite; }
+.phase-running_tool .phase-glyph { background: var(--amber-soft); animation: pulse 0.9s infinite; }
+.phase-finalizing .phase-glyph { background: var(--accent-soft); animation: pulse 1.2s infinite; }
+.phase-done .phase-glyph { background: var(--green-soft); }
+.phase-error .phase-glyph { background: var(--red-soft); }
+
+.phase-thinking .phase-label { color: var(--purple); }
+.phase-running_tool .phase-label { color: var(--amber); }
+.phase-finalizing .phase-label { color: var(--accent); }
+.phase-done .phase-label { color: var(--green); }
+.phase-error .phase-label { color: var(--red); }
+
+.think-meta-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.think-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.think-pill.is-dur { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.think-pill.is-tok { background: var(--purple-soft); color: var(--purple); font-weight: 600; }
+.think-pill.is-out { background: var(--green-soft); color: var(--green); font-weight: 600; }
 
 .hero-top {
   display: flex;
