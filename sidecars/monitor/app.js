@@ -1,6 +1,7 @@
 (() => {
-  const POLL_ACTIVE_MS = 750;
-  const POLL_IDLE_MS = 1800;
+  const POLL_ACTIVE_MS = 350;
+  const POLL_IDLE_MS = 650;
+  const POLL_HIDDEN_MS = 1500;
   const $ = (id) => document.getElementById(id);
 
   const I18N = {
@@ -168,7 +169,8 @@
     translations: new Map(), // `${targetLang}:${id}` -> { text, status: 'ok'|'loading'|'err', translated }
     lastData: null,
     serverOffsetMs: 0,
-    pollTimer: null
+    pollTimer: null,
+    pollInFlight: false
   };
 
   function loadSaved(key, fallback) {
@@ -793,6 +795,8 @@
   }
 
   async function pollOnce() {
+    if (state.pollInFlight) return;
+    state.pollInFlight = true;
     const hostConv = getHostConversationId();
     if (hostConv && hostConv !== state.lastHostConvId) {
       state.lastHostConvId = hostConv;
@@ -817,10 +821,11 @@
       const pill = $("live-pill");
       pill.className = "live-pill is-error";
       $("live-pill-text").textContent = t("offline");
-      nextDelay = 2500;
+      nextDelay = 1500;
     } finally {
+      state.pollInFlight = false;
       clearTimeout(state.pollTimer);
-      state.pollTimer = setTimeout(pollOnce, document.hidden ? 5000 : nextDelay);
+      state.pollTimer = setTimeout(pollOnce, document.hidden ? POLL_HIDDEN_MS : nextDelay);
     }
   }
 

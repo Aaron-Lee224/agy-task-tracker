@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 /**
- * Task Tracker lifecycle hook handler.
+ * Task Tracker lifecycle hook handler (v2.4.0).
  * Handles: SessionStart, PreInvocation, PreToolUse, PostToolUse, PostInvocation, Stop.
  *
- * Strictly lightweight, zero external deps, fail-open, zero stdout pollution.
- * Writes real-time per-conversation execution state to ~/.agy-task-tracker/conversations/<id>.json
- * so the Sidecar panel updates immediately instead of leaving the user guessing at "working".
+ * Uses atomic append-only `.events.jsonl` writes (`fs.appendFileSync`) so concurrent
+ * parallel tool calls NEVER clobber each other's state. Strictly fail-open (<5ms).
  */
 import {
-  createEmptyState,
+  appendHookEvent,
   isValidConversationId,
-  readConversationState,
-  writeConversationState
+  readConversationState
 } from "../lib/state-store.mjs";
-import { describeToolCall, normalizeToolName, oneLine, parseArgObject, unquote } from "../lib/tool-labels.mjs";
+import { oneLine } from "../lib/tool-labels.mjs";
 
 function readStdin(timeoutMs = 1500) {
   return new Promise((resolve) => {
@@ -74,248 +72,92 @@ function defaultOutputForEvent(eventName) {
   return "{}\n";
 }
 
-function detectSubagent(payload) {
+function detectSubagent(payload, convId) {
   if (process.env.ANTIGRAVITY_PARENT_CONVERSATION_ID) return true;
   if (process.env.ANTIGRAVITY_SUBAGENT === "1" || process.env.ANTIGRAVITY_SUBAGENT === "true") return true;
   if (payload.parentConversationId || payload.common?.parentConversationId) return true;
   if (payload.isSubagent || payload.subagent) return true;
   const root = payload.rootConversationId || payload.common?.rootConversationId || process.env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
-  const conv = resolveConversationId(payload);
-  if (root && conv && root !== conv) return true;
+  if (root && convId && root !== convId) return true;
   return false;
+}
+
+function sanitizeToolCall(rawTc) {
+  if (!rawTc || typeof rawTc !== "object") return undefined;
+  const args = rawTc.args && typeof rawTc.args === "object" ? rawTc.args : {};
+  const compactArgs = {};
+  for (const key of [
+    "focus",
+    "steps",
+    "Path",
+    "AbsolutePath",
+    "TargetFile",
+    "path",
+    "file_path",
+    "DirectoryPath",
+    "StartLine",
+    "EndLine",
+    "CommandLine",
+    "command",
+    "toolSummary",
+    "toolAction",
+    "Query",
+    "query",
+    "Pattern",
+    "Role",
+    "TypeName",
+    "Action",
+    "Description"
+  ]) {
+    if (args[key] !== undefined) {
+      const val = args[key];
+      compactArgs[key] = typeof val === "string" ? val.slice(0, 320) : val;
+    }
+  }
+  return {
+    id: typeof rawTc.id === "string" ? rawTc.id : "",
+    name: typeof rawTc.name === "string" ? rawTc.name : "",
+    args: compactArgs
+  };
 }
 
 export function applyHookEvent(payload, explicitEvent = "", nowMs = Date.now()) {
   const eventName = explicitEvent || resolveEventName(payload);
   const convId = resolveConversationId(payload);
-  if (!convId) return null;
+  if (!convId || !eventName) return null;
 
-  const state = readConversationState(convId) || createEmptyState(convId, nowMs);
-  state.conversationId = convId;
-  state.updatedAt = nowMs;
-
-  if (typeof payload.modelName === "string" && payload.modelName.trim()) {
-    state.modelName = payload.modelName.trim();
-  }
-  if (typeof payload.cwd === "string" && payload.cwd.trim()) {
-    state.cwd = payload.cwd.trim();
-  }
-  if (Array.isArray(payload.workspacePaths) && payload.workspacePaths.length > 0) {
-    state.workspacePaths = payload.workspacePaths.filter((p) => typeof p === "string");
-  }
-  if (typeof payload.transcriptPath === "string" && payload.transcriptPath.trim()) {
-    state.transcriptPath = payload.transcriptPath.trim();
-  }
-  const parentId =
+  const parentId = String(
     payload.parentConversationId ||
-    payload.common?.parentConversationId ||
-    process.env.ANTIGRAVITY_PARENT_CONVERSATION_ID ||
-    "";
-  if (parentId) state.parentConversationId = String(parentId);
-  if (detectSubagent(payload)) state.isSubagent = true;
+      payload.common?.parentConversationId ||
+      process.env.ANTIGRAVITY_PARENT_CONVERSATION_ID ||
+      ""
+  ).trim();
 
-  if (typeof payload.lastUserInput === "string" && payload.lastUserInput.trim()) {
-    const cleanInput = oneLine(payload.lastUserInput, 160);
-    if (cleanInput && cleanInput !== state.lastUserInput) {
-      state.lastUserInput = cleanInput;
-    }
-  }
+  const compactPayload = {
+    ...(typeof payload.modelName === "string" && payload.modelName.trim() ? { modelName: payload.modelName.trim() } : {}),
+    ...(typeof payload.cwd === "string" && payload.cwd.trim() ? { cwd: payload.cwd.trim() } : {}),
+    ...(Array.isArray(payload.workspacePaths) && payload.workspacePaths.length > 0
+      ? { workspacePaths: payload.workspacePaths.filter((p) => typeof p === "string").slice(0, 8) }
+      : {}),
+    ...(typeof payload.transcriptPath === "string" && payload.transcriptPath.trim()
+      ? { transcriptPath: payload.transcriptPath.trim() }
+      : {}),
+    ...(parentId ? { parentConversationId: parentId } : {}),
+    ...(detectSubagent(payload, convId) ? { isSubagent: true } : {}),
+    ...(typeof payload.lastUserInput === "string" && payload.lastUserInput.trim()
+      ? { lastUserInput: oneLine(payload.lastUserInput, 160) }
+      : {}),
+    ...(Number.isFinite(Number(payload.invocationNum)) ? { invocationNum: Number(payload.invocationNum) } : {}),
+    ...(Number.isFinite(Number(payload.stepIdx)) ? { stepIdx: Number(payload.stepIdx) } : {}),
+    ...(payload.toolCall ? { toolCall: sanitizeToolCall(payload.toolCall) } : {}),
+    ...(typeof payload.error === "string" && payload.error.trim() ? { error: oneLine(payload.error, 200) } : {}),
+    ...(typeof payload.terminationReason === "string" && payload.terminationReason.trim()
+      ? { terminationReason: payload.terminationReason.trim() }
+      : {})
+  };
 
-  if (!state.activeTools || typeof state.activeTools !== "object") {
-    state.activeTools = {};
-  }
-  if (!Array.isArray(state.events)) {
-    state.events = [];
-  }
-
-  if (eventName === "SessionStart") {
-    state.phase = "idle";
-    state.phaseStartedAt = nowMs;
-    state.activeTools = {};
-    state.lastError = "";
-  } else if (eventName === "PreInvocation") {
-    const invNum = Number(payload.invocationNum);
-    const isNewTurn =
-      state.phase === "idle" ||
-      state.phase === "done" ||
-      state.phase === "error" ||
-      state.phase === "canceled" ||
-      !state.turnStartedAt ||
-      (Number.isFinite(invNum) && invNum <= 1 && state.invocationNum > 1);
-
-    if (isNewTurn) {
-      state.turnStartedAt = nowMs;
-      state.turnEndedAt = 0;
-      state.turnCount = (state.turnCount || 0) + 1;
-      state.activeTools = {};
-      state.events = [];
-      state.terminationReason = "";
-      state.lastError = "";
-      state.liveFocus = "";
-      state.liveSteps = [];
-      state.focusMilestones = [];
-    }
-    if (Number.isFinite(invNum)) state.invocationNum = invNum;
-    state.phase = "thinking";
-    state.phaseStartedAt = nowMs;
-  } else if (eventName === "PreToolUse") {
-    const tc = payload.toolCall && typeof payload.toolCall === "object" ? payload.toolCall : {};
-    const toolName = normalizeToolName(tc.name || "");
-    const args = tc.args && typeof tc.args === "object" ? tc.args : {};
-    const callId = String(tc.id || `step_${payload.stepIdx ?? nowMs}_${toolName}`);
-
-    if (!state.turnStartedAt) state.turnStartedAt = nowMs;
-
-    // Capture live focus and steps immediately from PreToolUse!
-    if (toolName === "update_focus") {
-      const f = oneLine(unquote(args.focus || ""), 120);
-      if (f) {
-        state.liveFocus = f;
-        state.liveFocusAt = nowMs;
-        if (!Array.isArray(state.focusMilestones)) state.focusMilestones = [];
-        if (state.focusMilestones.length === 0 || state.focusMilestones[state.focusMilestones.length - 1].title !== f) {
-          state.focusMilestones.push({ title: f, createdAt: nowMs });
-          if (state.focusMilestones.length > 16) {
-            state.focusMilestones = state.focusMilestones.slice(-16);
-          }
-        }
-      }
-    } else if (toolName === "update_steps") {
-      const steps = parseArgObject(args.steps);
-      if (Array.isArray(steps)) {
-        state.liveSteps = steps
-          .filter((s) => s && typeof s.title === "string")
-          .map((s) => ({
-            title: oneLine(s.title, 100),
-            status: String(s.status || "pending")
-          }));
-        state.liveStepsAt = nowMs;
-      }
-    }
-
-    const desc = describeToolCall(toolName, args);
-    const entry = {
-      id: callId,
-      kind: "tool",
-      tool: desc.tool,
-      category: desc.category,
-      zh: desc.zh,
-      en: desc.en,
-      detail: desc.detail,
-      filePath: desc.filePath,
-      command: desc.command,
-      stepIdx: Number.isFinite(payload.stepIdx) ? payload.stepIdx : null,
-      status: "running",
-      startedAt: nowMs,
-      endedAt: 0,
-      durationMs: 0,
-      error: ""
-    };
-
-    if (desc.category !== "meta") {
-      state.activeTools[callId] = entry;
-      const existingIdx = state.events.findIndex((ev) => ev.id === callId);
-      if (existingIdx >= 0) {
-        state.events[existingIdx] = entry;
-      } else {
-        state.events.push(entry);
-      }
-      state.phase = desc.category === "wait" ? "waiting_user" : "running_tool";
-      state.phaseStartedAt = nowMs;
-    }
-  } else if (eventName === "PostToolUse") {
-    const tc = payload.toolCall && typeof payload.toolCall === "object" ? payload.toolCall : {};
-    const toolName = normalizeToolName(tc.name || "");
-    const callId = String(tc.id || "");
-    const errText = typeof payload.error === "string" && payload.error.trim() ? oneLine(payload.error, 200) : "";
-
-    let matched = callId ? state.activeTools[callId] : null;
-    if (matched) {
-      delete state.activeTools[callId];
-    } else if (toolName) {
-      // Fallback match by tool name if id differed
-      for (const [k, v] of Object.entries(state.activeTools)) {
-        if (v.tool === toolName) {
-          matched = v;
-          delete state.activeTools[k];
-          break;
-        }
-      }
-    }
-
-    const idx = callId
-      ? state.events.findIndex((ev) => ev.id === callId)
-      : state.events.findLastIndex((ev) => ev.tool === toolName && ev.status === "running");
-
-    if (idx >= 0) {
-      const ev = state.events[idx];
-      ev.status = errText ? "error" : "done";
-      ev.endedAt = nowMs;
-      ev.durationMs = Math.max(0, nowMs - (ev.startedAt || nowMs));
-      if (errText) ev.error = errText;
-    } else if (toolName && toolName !== "update_focus" && toolName !== "update_steps") {
-      const desc = describeToolCall(toolName, tc.args || {});
-      state.events.push({
-        id: callId || `post_${nowMs}_${toolName}`,
-        kind: "tool",
-        tool: desc.tool,
-        category: desc.category,
-        zh: desc.zh,
-        en: desc.en,
-        detail: desc.detail,
-        filePath: desc.filePath,
-        command: desc.command,
-        stepIdx: Number.isFinite(payload.stepIdx) ? payload.stepIdx : null,
-        status: errText ? "error" : "done",
-        startedAt: matched?.startedAt || nowMs,
-        endedAt: nowMs,
-        durationMs: matched?.startedAt ? Math.max(0, nowMs - matched.startedAt) : 0,
-        error: errText
-      });
-    }
-
-    if (errText) state.lastError = errText;
-
-    const remaining = Object.keys(state.activeTools).length;
-    if (remaining === 0) {
-      state.phase = "thinking";
-      state.phaseStartedAt = nowMs;
-    }
-  } else if (eventName === "PostInvocation") {
-    const remaining = Object.keys(state.activeTools).length;
-    if (remaining === 0 && state.phase !== "done" && state.phase !== "error") {
-      state.phase = "finalizing";
-      state.phaseStartedAt = nowMs;
-    }
-  } else if (eventName === "Stop") {
-    const reason = String(payload.terminationReason || "NO_TOOL_CALL");
-    const errText = typeof payload.error === "string" && payload.error.trim() ? oneLine(payload.error, 200) : "";
-    state.terminationReason = reason;
-    state.turnEndedAt = nowMs;
-
-    // Close any lingering running tools
-    for (const ev of state.events) {
-      if (ev.status === "running") {
-        ev.status = reason === "ERROR" || errText ? "error" : "done";
-        ev.endedAt = nowMs;
-        ev.durationMs = Math.max(0, nowMs - (ev.startedAt || nowMs));
-      }
-    }
-    state.activeTools = {};
-
-    if (reason === "ERROR" || errText) {
-      state.phase = "error";
-      state.lastError = errText || reason;
-    } else if (reason === "USER_CANCELED") {
-      state.phase = "canceled";
-    } else {
-      state.phase = "done";
-    }
-    state.phaseStartedAt = nowMs;
-  }
-
-  writeConversationState(convId, state);
-  return state;
+  appendHookEvent(convId, { ts: nowMs, event: eventName, payload: compactPayload });
+  return readConversationState(convId);
 }
 
 async function main() {
@@ -339,7 +181,6 @@ async function main() {
   process.stdout.write(defaultOutputForEvent(eventName));
 }
 
-// Run when executed directly as a CLI hook
 const invokedDirectly =
   process.argv[1] &&
   process.argv[1].replace(/\\/g, "/").toLowerCase().endsWith("progress-hook.mjs");

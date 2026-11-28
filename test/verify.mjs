@@ -207,6 +207,42 @@ st = applyHookEvent(
 );
 assert.equal(st.phase, "done");
 
+// 2b. Regression test: when a NEW turn starts via PreInvocation BEFORE transcript.jsonl flushes,
+// aggregator must IMMEDIATELY clear previous turn's completed steps/thinking (zero stale bleed!)
+// and append-only event log must preserve parallel PreToolUse calls without clobbering.
+applyHookEvent(
+  { conversationId: convId, invocationNum: 0, lastUserInput: "全新的下一轮任务", transcriptPath: fakeTxPath },
+  "PreInvocation",
+  t0 + 10000
+);
+const freshTurnPayload = getProgressPayload(convId, "", t0 + 10500);
+assert.equal(freshTurnPayload.snapshot.phase, "thinking");
+assert.equal(freshTurnPayload.snapshot.thinkingEntries.length, 0);
+assert.equal(freshTurnPayload.snapshot.timeline.length, 0);
+// Must NOT bleed the old 3/3 completed update_steps checklist!
+assert.ok(freshTurnPayload.snapshot.steps.every((s) => s.titleZh !== "定位超时根因"));
+
+// Simulate parallel PreToolUse calls (update_focus + edit_file) and verify neither wipes the other
+applyHookEvent(
+  { conversationId: convId, toolCall: { id: "par_1", name: "update_focus", args: { focus: "【执行推进】并发测试阶段" } } },
+  "PreToolUse",
+  t0 + 10600
+);
+applyHookEvent(
+  { conversationId: convId, toolCall: { id: "par_2", name: "edit_file", args: { Path: "d:/demo/a.js" } } },
+  "PreToolUse",
+  t0 + 10601
+);
+const parPayload = getProgressPayload(convId, "", t0 + 10800);
+assert.equal(parPayload.snapshot.focus, "【执行推进】并发测试阶段");
+assert.equal(parPayload.snapshot.steps.length, 1);
+assert.equal(parPayload.snapshot.steps[0].status, "in_progress");
+assert.equal(parPayload.snapshot.activeTools.length, 1);
+
+// Restore done state on convId before standalone HTTP check
+applyHookEvent({ conversationId: convId, stepIdx: 6, toolCall: { id: "par_2", name: "edit_file" } }, "PostToolUse", t0 + 11000);
+applyHookEvent({ conversationId: convId, terminationReason: "NO_TOOL_CALL" }, "Stop", t0 + 11200);
+
 // 3. Verify standalone HTTP sidecar server responds cleanly for UI + API
 const server = createStandaloneServer();
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -231,7 +267,10 @@ try {
   assert.equal(apiRes.status, 200);
   const apiJson = await apiRes.json();
   assert.equal(apiJson.snapshot.phase, "done");
-  assert.equal(apiJson.snapshot.thinkingEntries.length, 2);
+  assert.equal(apiJson.snapshot.thinkingEntries.length, 0);
+  assert.equal(apiJson.snapshot.steps.length, 1);
+  assert.equal(apiJson.snapshot.steps[0].titleZh, "【执行推进】并发测试阶段");
+  assert.equal(apiJson.snapshot.steps[0].status, "done");
   assert.equal(apiJson.snapshot.timeline.length, 1);
 } finally {
   server.close();

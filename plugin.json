@@ -1,7 +1,7 @@
 {
   "name": "task-tracker",
   "displayName": "任务进度与思考看板",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "彩色分阶段任务进度与思考规划看板：在主对话以蓝/紫/绿/红原生色块与动态图标展示进度、真实耗时与每步 Token 消耗，并在右侧边栏实时呈现完整思考流。",
   "logo": "assets/logo.svg",
   "author": {
