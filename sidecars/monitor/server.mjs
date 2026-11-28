@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildHandoffDocument } from "../../lib/handoff-builder.mjs";
 import { getProgressPayload } from "../../lib/progress-aggregator.mjs";
 import { translateBatch } from "../../lib/translator.mjs";
 
@@ -29,7 +30,8 @@ function getWatchFiles() {
     path.resolve(__dirname, "../../lib/transcript-parser.mjs"),
     path.resolve(__dirname, "../../lib/tool-labels.mjs"),
     path.resolve(__dirname, "../../lib/state-store.mjs"),
-    path.resolve(__dirname, "../../lib/translator.mjs")
+    path.resolve(__dirname, "../../lib/translator.mjs"),
+    path.resolve(__dirname, "../../lib/handoff-builder.mjs")
   ];
 }
 
@@ -56,6 +58,15 @@ async function handleTranslateRequest(rawData) {
   const targetLang = data.targetLang === "en" ? "en" : "zh";
   const items = Array.isArray(data.items) ? data.items : [];
   return translateBatch(items, targetLang);
+}
+
+function handleHandoffRequest(rawData, defaultConvId = "") {
+  const data = rawData && typeof rawData === "object" && !Array.isArray(rawData) ? rawData : {};
+  const requestedId = typeof data.conversationId === "string" ? data.conversationId.trim() : "";
+  const lang = data.lang === "en" ? "en" : "zh";
+  const resolved = getProgressPayload(requestedId, defaultConvId || "", Date.now());
+  const targetId = resolved.activeConversationId || requestedId || defaultConvId || "";
+  return buildHandoffDocument(targetId, { lang, nowMs: Date.now() });
 }
 
 async function loadSidecarSdk() {
@@ -131,6 +142,12 @@ async function startWithSidecarSdk() {
   app.api(
     "/api/translate",
     async (rawData) => handleTranslateRequest(rawData),
+    "POST"
+  );
+
+  app.api(
+    "/api/handoff",
+    (rawData) => handleHandoffRequest(rawData, app.config?.conversationId || ""),
     "POST"
   );
 
@@ -217,6 +234,29 @@ export function createStandaloneServer() {
           res.end(JSON.stringify({ error: err?.message || "translate failed" }));
         }
       });
+      return;
+    }
+    if (url.pathname === "/api/handoff") {
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (c) => {
+          body += c;
+          if (body.length > 65536) req.destroy();
+        });
+        req.on("end", () => {
+          let parsed = {};
+          try { parsed = body ? JSON.parse(body) : {}; } catch {}
+          const result = handleHandoffRequest(parsed, "");
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(JSON.stringify(result));
+        });
+        return;
+      }
+      const convId = url.searchParams.get("conversationId") || "";
+      const lang = url.searchParams.get("lang") || "zh";
+      const result = handleHandoffRequest({ conversationId: convId, lang }, "");
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(result));
       return;
     }
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });

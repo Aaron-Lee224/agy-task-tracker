@@ -285,6 +285,21 @@ try {
   assert.equal(apiJson.snapshot.steps[0].status, "done");
   assert.equal(apiJson.snapshot.steps[2].status, "done");
   assert.equal(apiJson.snapshot.timeline.length, 1);
+
+  // 4. Verify Handoff Document API builds structured markdown across turns
+  const hoRes = await fetch(`http://127.0.0.1:${port}/api/handoff`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conversationId: convId, lang: "zh" })
+  });
+  assert.equal(hoRes.status, 200);
+  const hoJson = await hoRes.json();
+  assert.equal(hoJson.ok, true);
+  assert.ok(hoJson.filename.endsWith(".md"));
+  assert.ok(hoJson.markdown.includes("任务交接文档"));
+  assert.ok(hoJson.markdown.includes("排查登录超时并优化缓存"));
+  assert.ok(hoJson.markdown.includes("auth.js"));
+  assert.ok(hoJson.stats.turns >= 1);
 } finally {
   server.close();
   fs.rmSync(tmpStateDir, { recursive: true, force: true });

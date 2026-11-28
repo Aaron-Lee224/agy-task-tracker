@@ -136,6 +136,129 @@ html, body {
 
 .chip-btn:hover { color: var(--text); border-color: var(--accent); }
 
+.chip-btn-accent {
+  background: var(--purple-soft);
+  color: var(--purple);
+  border-color: rgba(124, 58, 237, 0.3);
+  font-weight: 600;
+}
+
+.chip-btn-accent:hover {
+  background: var(--purple);
+  color: #ffffff;
+  border-color: var(--purple);
+}
+
+/* Handoff Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  z-index: 100;
+  backdrop-filter: blur(2px);
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 660px;
+  max-height: 88vh;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.modal-title {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.action-btn {
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.action-btn:hover { border-color: var(--accent); }
+
+.action-btn.is-primary {
+  background: var(--purple);
+  border-color: var(--purple);
+  color: #ffffff;
+}
+
+.action-btn.is-primary:hover { filter: brightness(1.08); }
+
+.action-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.handoff-toast {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.handoff-toast.is-err {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.handoff-preview {
+  width: 100%;
+  flex: 1;
+  min-height: 260px;
+  max-height: 58vh;
+  resize: vertical;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.handoff-preview:focus { border-color: var(--purple); }
+
 /* Conversation Bar */
 .conv-bar {
   display: flex;

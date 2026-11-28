@@ -50,6 +50,16 @@
       mIn: "新增入",
       mCache: "缓存",
       mOut: "输出",
+      handoffBtn: "📋 交接文档",
+      handoffTitle: "📋 任务交接文档",
+      handoffLoading: "正在汇总全窗口对话...",
+      handoffCopy: "📋 一键复制（粘贴给新窗口）",
+      handoffDownload: "⬇️ 下载 .md 文档",
+      handoffRefresh: "↻ 刷新",
+      handoffCopied: "✅ 已复制到剪贴板！可直接粘贴到新对话窗口继续任务",
+      handoffDownloaded: "✅ 已触发下载：",
+      handoffCopyErr: "自动复制受限，请按 Ctrl+A / Ctrl+C 从下方文本框手动复制",
+      handoffStatsFmt: (s) => `共 ${s.turns} 轮对话 · 改 ${s.filesEdited} 文件 · ${s.chars} 字`,
       errorTag: "异常",
       inProgressTag: "进行中",
       idleHeadline: "当前暂无进行中的任务",
@@ -128,6 +138,16 @@
       mIn: "In",
       mCache: "Cache",
       mOut: "Out",
+      handoffBtn: "📋 Handoff",
+      handoffTitle: "📋 Task Handoff Doc",
+      handoffLoading: "Building full-window handoff…",
+      handoffCopy: "📋 Copy for New Window",
+      handoffDownload: "⬇️ Download .md",
+      handoffRefresh: "↻ Refresh",
+      handoffCopied: "✅ Copied! Paste directly into a new Antigravity chat window.",
+      handoffDownloaded: "✅ Downloaded: ",
+      handoffCopyErr: "Clipboard blocked; press Ctrl+A / Ctrl+C from the box below.",
+      handoffStatsFmt: (s) => `${s.turns} turns · ${s.filesEdited} files edited · ${s.chars} chars`,
       errorTag: "Error",
       inProgressTag: "Active",
       idleHeadline: "No active task right now",
@@ -178,7 +198,8 @@
     lastData: null,
     serverOffsetMs: 0,
     pollTimer: null,
-    pollInFlight: false
+    pollInFlight: false,
+    handoffFilename: "handoff.md"
   };
 
   function loadSaved(key, fallback) {
@@ -248,6 +269,11 @@
     $("lbl-m-in").textContent = t("mIn");
     $("lbl-m-cache").textContent = t("mCache");
     $("lbl-m-out").textContent = t("mOut");
+    $("handoff-open-btn").textContent = t("handoffBtn");
+    $("handoff-modal-title").textContent = t("handoffTitle");
+    $("handoff-copy-btn").textContent = t("handoffCopy");
+    $("handoff-download-btn").textContent = t("handoffDownload");
+    $("handoff-refresh-btn").textContent = t("handoffRefresh");
     $("error-tag").textContent = t("errorTag");
     applyTheme();
   }
@@ -951,6 +977,114 @@
     if (!row || !row.dataset.conv) return;
     state.selectedConvId = row.dataset.conv;
     pollOnce();
+  });
+
+  function showHandoffToast(msg, isErr = false) {
+    const el = $("handoff-toast");
+    el.textContent = msg;
+    el.className = `handoff-toast ${isErr ? "is-err" : ""}`;
+    el.classList.remove("hidden");
+  }
+
+  async function loadHandoffDocument() {
+    $("handoff-stats").textContent = t("handoffLoading");
+    $("handoff-toast").classList.add("hidden");
+    $("handoff-copy-btn").disabled = true;
+    $("handoff-download-btn").disabled = true;
+    $("handoff-preview").value = "";
+    const convId = state.selectedConvId || getHostConversationId() || state.lastData?.activeConversationId || "";
+    try {
+      const fetcher = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+      const res = await fetcher("/api/handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: convId, lang: state.lang })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data?.ok) throw new Error(data?.error || "Failed to generate handoff");
+      state.handoffFilename = data.filename || "handoff.md";
+      $("handoff-preview").value = data.markdown || "";
+      $("handoff-stats").textContent = t("handoffStatsFmt")(data.stats || { turns: 0, filesEdited: 0, chars: 0 });
+      $("handoff-copy-btn").disabled = false;
+      $("handoff-download-btn").disabled = false;
+    } catch (err) {
+      $("handoff-stats").textContent = "Error";
+      showHandoffToast(String(err?.message || err), true);
+    }
+  }
+
+  async function copyHandoffText() {
+    const text = $("handoff-preview").value || "";
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        showHandoffToast(t("handoffCopied"), false);
+        return;
+      }
+    } catch {}
+    // Fallback for restricted iframe clipboard permissions
+    try {
+      const area = $("handoff-preview");
+      area.focus();
+      area.select();
+      const ok = document.execCommand("copy");
+      if (ok) {
+        showHandoffToast(t("handoffCopied"), false);
+        return;
+      }
+    } catch {}
+    showHandoffToast(t("handoffCopyErr"), true);
+  }
+
+  function downloadHandoffFile() {
+    const text = $("handoff-preview").value || "";
+    if (!text) return;
+    const filename = state.handoffFilename || "handoff.md";
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showHandoffToast(`${t("handoffDownloaded")}${filename}`, false);
+  }
+
+  $("handoff-open-btn").addEventListener("click", () => {
+    $("handoff-modal").classList.remove("hidden");
+    void loadHandoffDocument();
+  });
+
+  $("handoff-close-btn").addEventListener("click", () => {
+    $("handoff-modal").classList.add("hidden");
+  });
+
+  $("handoff-modal").addEventListener("click", (e) => {
+    if (e.target === $("handoff-modal")) {
+      $("handoff-modal").classList.add("hidden");
+    }
+  });
+
+  $("handoff-refresh-btn").addEventListener("click", () => {
+    void loadHandoffDocument();
+  });
+
+  $("handoff-copy-btn").addEventListener("click", () => {
+    void copyHandoffText();
+  });
+
+  $("handoff-download-btn").addEventListener("click", () => {
+    downloadHandoffFile();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("handoff-modal").classList.contains("hidden")) {
+      $("handoff-modal").classList.add("hidden");
+    }
   });
 
   document.addEventListener("visibilitychange", () => {

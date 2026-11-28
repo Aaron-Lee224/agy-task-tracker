@@ -27,6 +27,7 @@
         </span>
       </div>
       <div class="topbar-right">
+        <button id="handoff-open-btn" type="button" class="chip-btn chip-btn-accent" title="将本窗口所有对话生成交接文档（可复制或下载）">📋 交接文档</button>
         <button id="lang-btn" type="button" class="chip-btn" title="切换中英文 / Toggle Language">EN</button>
         <button id="theme-btn" type="button" class="chip-btn" title="切换主题 / Switch Theme">Auto</button>
       </div>
@@ -172,6 +173,26 @@
         </div>
       </section>
     </main>
+
+    <!-- Handoff Document Modal -->
+    <div id="handoff-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="handoff-modal-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div class="modal-title-group">
+            <h2 id="handoff-modal-title" class="modal-title">📋 任务交接文档</h2>
+            <span id="handoff-stats" class="subtle-pill">正在汇总全窗口对话...</span>
+          </div>
+          <button id="handoff-close-btn" type="button" class="chip-btn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-actions">
+          <button id="handoff-copy-btn" type="button" class="action-btn is-primary">📋 一键复制（粘贴给新窗口）</button>
+          <button id="handoff-download-btn" type="button" class="action-btn">⬇️ 下载 .md 文档</button>
+          <button id="handoff-refresh-btn" type="button" class="chip-btn" title="重新汇总最新对话">↻ 刷新</button>
+        </div>
+        <div id="handoff-toast" class="handoff-toast hidden"></div>
+        <textarea id="handoff-preview" class="handoff-preview" spellcheck="false" aria-label="交接文档预览"></textarea>
+      </div>
+    </div>
   </div>
 
   <script src="/app.js"></script>
