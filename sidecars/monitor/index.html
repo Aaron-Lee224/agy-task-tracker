@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>任务进度看板 · Task Tracker</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3 2"></path>
+            </svg>
+          </span>
+          <span id="app-title" class="brand-title">任务进度</span>
+        </div>
+        <span id="live-pill" class="live-pill is-idle" title="实时同步状态">
+          <span class="live-dot"></span>
+          <span id="live-pill-text">已连接</span>
+        </span>
+      </div>
+      <div class="topbar-right">
+        <button id="lang-btn" type="button" class="chip-btn" title="切换中英文 / Toggle Language">EN</button>
+        <button id="theme-btn" type="button" class="chip-btn" title="切换主题 / Switch Theme">Auto</button>
+      </div>
+    </header>
+
+    <!-- Conversation Selector -->
+    <section class="conv-bar">
+      <select id="conv-select" class="conv-select" aria-label="选择对话"></select>
+      <button id="conv-follow-btn" type="button" class="chip-btn hidden" title="回到当前对话">跟随当前</button>
+    </section>
+
+    <!-- Main Scroll Area -->
+    <main class="content">
+      <!-- Hero Current Phase Card -->
+      <section id="hero-card" class="card hero-card phase-idle">
+        <div class="hero-top">
+          <div class="phase-badge-row">
+            <span id="phase-dot" class="phase-dot"></span>
+            <span id="phase-label" class="phase-label">等待任务</span>
+            <span id="model-badge" class="meta-pill hidden"></span>
+          </div>
+          <div class="hero-timer-wrap">
+            <span id="timer-label" class="timer-caption">本轮耗时</span>
+            <span id="turn-timer" class="timer-value">00:00</span>
+          </div>
+        </div>
+
+        <div id="focus-headline" class="focus-headline">当前暂无进行中的任务</div>
+        <div id="prompt-subline" class="prompt-subline hidden"></div>
+
+        <!-- Running Tools Strip -->
+        <div id="active-tools-wrap" class="active-tools-wrap hidden"></div>
+
+        <!-- Thinking Insight -->
+        <div id="thinking-box" class="thinking-box hidden">
+          <span class="thinking-tag" id="thinking-tag">思路</span>
+          <span id="thinking-text" class="thinking-text"></span>
+        </div>
+
+        <!-- Error Banner -->
+        <div id="error-box" class="error-box hidden">
+          <span class="error-tag" id="error-tag">异常</span>
+          <span id="error-text" class="error-text"></span>
+        </div>
+      </section>
+
+      <!-- Task Steps Checklist Card -->
+      <section id="steps-card" class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 id="steps-title" class="card-title">任务阶段进度</h2>
+            <span id="steps-source-tag" class="subtle-pill hidden">自动推断</span>
+          </div>
+          <span id="steps-progress-text" class="progress-ratio">0 / 0</span>
+        </div>
+        <div class="progress-track">
+          <div id="steps-progress-bar" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <ol id="steps-list" class="steps-list"></ol>
+        <div id="steps-empty" class="empty-hint">发送任务后，这里会自动展示执行阶段与步骤清单</div>
+      </section>
+
+      <!-- Child Subagents Card (auto-shown when subagents exist) -->
+      <section id="subagents-card" class="card hidden">
+        <div class="card-header">
+          <h2 id="subagents-title" class="card-title">并行子代理</h2>
+          <span id="subagents-count" class="subtle-pill">0</span>
+        </div>
+        <div id="subagents-list" class="subagents-list"></div>
+      </section>
+
+      <!-- Execution Timeline Card -->
+      <section id="timeline-card" class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 id="timeline-title" class="card-title">实时执行明细</h2>
+            <span id="timeline-count" class="subtle-pill">0</span>
+          </div>
+          <div class="filter-bar" role="tablist">
+            <button type="button" class="filter-btn is-active" data-filter="all" id="flt-all">全部</button>
+            <button type="button" class="filter-btn" data-filter="edit" id="flt-edit">编辑</button>
+            <button type="button" class="filter-btn" data-filter="command" id="flt-cmd">命令</button>
+            <button type="button" class="filter-btn" data-filter="error" id="flt-err">异常</button>
+          </div>
+        </div>
+        <div id="timeline-list" class="timeline-list"></div>
+        <div id="timeline-empty" class="empty-hint">暂无工具调用记录</div>
+      </section>
+
+      <!-- Metrics Footer Card -->
+      <section class="card metrics-card">
+        <div class="metric-item">
+          <span id="lbl-m-tools" class="metric-label">工具调用</span>
+          <span id="val-m-tools" class="metric-value">0</span>
+        </div>
+        <div class="metric-item">
+          <span id="lbl-m-files" class="metric-label">读写文件</span>
+          <span id="val-m-files" class="metric-value">0 / 0</span>
+        </div>
+        <div class="metric-item">
+          <span id="lbl-m-cmds" class="metric-label">终端命令</span>
+          <span id="val-m-cmds" class="metric-value">0</span>
+        </div>
+        <div class="metric-item">
+          <span id="lbl-m-tokens" class="metric-label">上下文 Token</span>
+          <span id="val-m-tokens" class="metric-value">--</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

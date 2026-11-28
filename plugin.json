@@ -1,0 +1,18 @@
+{
+  "name": "task-tracker",
+  "displayName": "任务进度看板",
+  "version": "1.2.0",
+  "description": "在主对话窗口每轮自动展示实时进度卡片，并在右侧边栏常驻监控任务阶段、步骤进度条、运行中工具耗时与操作明细，告别模糊的 working 状态。",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Aaron-Lee",
+    "url": "https://github.com/Aaron-Lee224"
+  },
+  "homepage": "https://github.com/Aaron-Lee224/agy-task-tracker",
+  "repository": "https://github.com/Aaron-Lee224/agy-task-tracker",
+  "suggestedPrompts": [
+    "在对话窗口嵌入实时任务进度卡片并开始执行任务",
+    "打开右侧任务进度看板，实时查看当前任务与子代理耗时",
+    "检查任务进度插件的规则、Hook 与实时面板状态"
+  ]
+}
