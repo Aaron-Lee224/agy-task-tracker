@@ -46,6 +46,10 @@
       mTools: "工具调用",
       mFiles: "读 / 写文件",
       mTokens: "上下文 Token",
+      mTurnTok: "🪙 本轮消耗",
+      mIn: "新增入",
+      mCache: "缓存",
+      mOut: "输出",
       errorTag: "异常",
       inProgressTag: "进行中",
       idleHeadline: "当前暂无进行中的任务",
@@ -120,6 +124,10 @@
       mTools: "Tool Calls",
       mFiles: "Read / Edit",
       mTokens: "Context Tokens",
+      mTurnTok: "🪙 Turn Usage",
+      mIn: "In",
+      mCache: "Cache",
+      mOut: "Out",
       errorTag: "Error",
       inProgressTag: "Active",
       idleHeadline: "No active task right now",
@@ -236,6 +244,10 @@
     $("lbl-m-tools").textContent = t("mTools");
     $("lbl-m-files").textContent = t("mFiles");
     $("lbl-m-tokens").textContent = t("mTokens");
+    $("lbl-m-turn-tok").textContent = t("mTurnTok");
+    $("lbl-m-in").textContent = t("mIn");
+    $("lbl-m-cache").textContent = t("mCache");
+    $("lbl-m-out").textContent = t("mOut");
     $("error-tag").textContent = t("errorTag");
     applyTheme();
   }
@@ -761,6 +773,9 @@
     const editN = Array.isArray(m.filesEdited) ? m.filesEdited.length : 0;
     $("val-m-files").textContent = `${readN} / ${editN}`;
     $("val-m-tokens").textContent = formatTokens(m.inputTokens);
+    $("val-m-in").textContent = formatTokens(m.turnInputTokens);
+    $("val-m-cache").textContent = formatTokens(m.turnCacheReadTokens);
+    $("val-m-out").textContent = formatTokens(m.turnOutputTokens);
 
     updateTimers();
   }

@@ -222,9 +222,9 @@ assert.equal(freshTurnPayload.snapshot.timeline.length, 0);
 // Must NOT bleed the old 3/3 completed update_steps checklist!
 assert.ok(freshTurnPayload.snapshot.steps.every((s) => s.titleZh !== "定位超时根因"));
 
-// Simulate parallel PreToolUse calls (update_focus + edit_file) and verify neither wipes the other
+// Simulate parallel PreToolUse calls (update_focus with 阶段 k/N + edit_file) and verify 1:1 stage alignment
 applyHookEvent(
-  { conversationId: convId, toolCall: { id: "par_1", name: "update_focus", args: { focus: "【执行推进】并发测试阶段" } } },
+  { conversationId: convId, toolCall: { id: "par_1", name: "update_focus", args: { focus: "【阶段 1/3 · 执行推进】并发测试阶段" } } },
   "PreToolUse",
   t0 + 10600
 );
@@ -234,10 +234,22 @@ applyHookEvent(
   t0 + 10601
 );
 const parPayload = getProgressPayload(convId, "", t0 + 10800);
-assert.equal(parPayload.snapshot.focus, "【执行推进】并发测试阶段");
-assert.equal(parPayload.snapshot.steps.length, 1);
+assert.equal(parPayload.snapshot.focus, "【阶段 1/3 · 执行推进】并发测试阶段");
+assert.equal(parPayload.snapshot.steps.length, 3);
 assert.equal(parPayload.snapshot.steps[0].status, "in_progress");
+assert.equal(parPayload.snapshot.steps[1].status, "pending");
+assert.equal(parPayload.snapshot.steps[2].status, "pending");
 assert.equal(parPayload.snapshot.activeTools.length, 1);
+
+applyHookEvent(
+  { conversationId: convId, toolCall: { id: "par_3", name: "update_focus", args: { focus: "【阶段 2/3 · 验证】运行校验" } } },
+  "PreToolUse",
+  t0 + 10900
+);
+const parPayload2 = getProgressPayload(convId, "", t0 + 10950);
+assert.equal(parPayload2.snapshot.steps[0].status, "done");
+assert.equal(parPayload2.snapshot.steps[1].status, "in_progress");
+assert.equal(parPayload2.snapshot.steps[2].status, "pending");
 
 // Restore done state on convId before standalone HTTP check
 applyHookEvent({ conversationId: convId, stepIdx: 6, toolCall: { id: "par_2", name: "edit_file" } }, "PostToolUse", t0 + 11000);
@@ -268,9 +280,10 @@ try {
   const apiJson = await apiRes.json();
   assert.equal(apiJson.snapshot.phase, "done");
   assert.equal(apiJson.snapshot.thinkingEntries.length, 0);
-  assert.equal(apiJson.snapshot.steps.length, 1);
-  assert.equal(apiJson.snapshot.steps[0].titleZh, "【执行推进】并发测试阶段");
+  assert.equal(apiJson.snapshot.steps.length, 3);
+  assert.equal(apiJson.snapshot.steps[0].titleZh, "【阶段 1/3 · 执行推进】并发测试阶段");
   assert.equal(apiJson.snapshot.steps[0].status, "done");
+  assert.equal(apiJson.snapshot.steps[2].status, "done");
   assert.equal(apiJson.snapshot.timeline.length, 1);
 } finally {
   server.close();

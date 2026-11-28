@@ -144,21 +144,31 @@
 
       <!-- 4. Compact Metrics Footer -->
       <section class="card metrics-card">
-        <div class="metric-item">
-          <span id="lbl-m-thoughts" class="metric-label">思考轮次</span>
-          <span id="val-m-thoughts" class="metric-value">0</span>
+        <div class="metrics-grid">
+          <div class="metric-item">
+            <span id="lbl-m-thoughts" class="metric-label">思考轮次</span>
+            <span id="val-m-thoughts" class="metric-value">0</span>
+          </div>
+          <div class="metric-item">
+            <span id="lbl-m-tools" class="metric-label">工具调用</span>
+            <span id="val-m-tools" class="metric-value">0</span>
+          </div>
+          <div class="metric-item">
+            <span id="lbl-m-files" class="metric-label">读 / 写文件</span>
+            <span id="val-m-files" class="metric-value">0 / 0</span>
+          </div>
+          <div class="metric-item">
+            <span id="lbl-m-tokens" class="metric-label">上下文 Token</span>
+            <span id="val-m-tokens" class="metric-value">--</span>
+          </div>
         </div>
-        <div class="metric-item">
-          <span id="lbl-m-tools" class="metric-label">工具调用</span>
-          <span id="val-m-tools" class="metric-value">0</span>
-        </div>
-        <div class="metric-item">
-          <span id="lbl-m-files" class="metric-label">读 / 写文件</span>
-          <span id="val-m-files" class="metric-value">0 / 0</span>
-        </div>
-        <div class="metric-item">
-          <span id="lbl-m-tokens" class="metric-label">上下文 Token</span>
-          <span id="val-m-tokens" class="metric-value">--</span>
+        <div class="metrics-token-row">
+          <span id="lbl-m-turn-tok" class="metric-token-title">🪙 本轮消耗</span>
+          <div class="metric-token-pills">
+            <span class="think-pill is-tok"><span id="lbl-m-in">新增入</span> <strong id="val-m-in">--</strong></span>
+            <span class="think-pill is-dur"><span id="lbl-m-cache">缓存</span> <strong id="val-m-cache">--</strong></span>
+            <span class="think-pill is-out"><span id="lbl-m-out">输出</span> <strong id="val-m-out">--</strong></span>
+          </div>
         </div>
       </section>
     </main>
