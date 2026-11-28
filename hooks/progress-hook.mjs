@@ -153,6 +153,7 @@ export function applyHookEvent(payload, explicitEvent = "", nowMs = Date.now()) 
       state.lastError = "";
       state.liveFocus = "";
       state.liveSteps = [];
+      state.focusMilestones = [];
     }
     if (Number.isFinite(invNum)) state.invocationNum = invNum;
     state.phase = "thinking";
@@ -171,6 +172,13 @@ export function applyHookEvent(payload, explicitEvent = "", nowMs = Date.now()) 
       if (f) {
         state.liveFocus = f;
         state.liveFocusAt = nowMs;
+        if (!Array.isArray(state.focusMilestones)) state.focusMilestones = [];
+        if (state.focusMilestones.length === 0 || state.focusMilestones[state.focusMilestones.length - 1].title !== f) {
+          state.focusMilestones.push({ title: f, createdAt: nowMs });
+          if (state.focusMilestones.length > 16) {
+            state.focusMilestones = state.focusMilestones.slice(-16);
+          }
+        }
       }
     } else if (toolName === "update_steps") {
       const steps = parseArgObject(args.steps);

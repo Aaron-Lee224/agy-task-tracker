@@ -85,6 +85,37 @@ assert.equal(parsedTx.thinkingEntries[1].nextActions.length, 2);
 assert.equal(parsedTx.thinkingEntries[1].tokens.output, 410);
 assert.equal(parsedTx.metrics.inputTokens, 20700);
 assert.equal(parsedTx.metrics.turnOutputTokens, 730);
+assert.equal(parsedTx.focusMilestones.length, 1);
+assert.equal(parsedTx.focusMilestones[0].title, "正在排查 auth 中间件超时配置");
+
+// 1b. Regression test: steps from a PREVIOUS turn must NOT bleed into a NEW turn
+const multiTurnTxPath = path.join(tmpStateDir, "multi-turn.jsonl");
+fs.writeFileSync(
+  multiTurnTxPath,
+  [
+    JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE", created_at: new Date(t0).toISOString(), content: "第一轮任务" }),
+    JSON.stringify({
+      step_index: 1,
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      created_at: new Date(t0 + 100).toISOString(),
+      tool_calls: [{ name: "update_steps", args: { steps: [{ title: "旧轮次步骤A", status: "done" }] } }]
+    }),
+    JSON.stringify({ step_index: 2, type: "USER_INPUT", status: "DONE", created_at: new Date(t0 + 1000).toISOString(), content: "第二轮新任务" }),
+    JSON.stringify({
+      step_index: 3,
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      created_at: new Date(t0 + 1200).toISOString(),
+      tool_calls: [{ name: "update_focus", args: { focus: '"【思考规划】正在分析第二轮任务"' } }]
+    })
+  ].join("\n") + "\n",
+  "utf8"
+);
+const parsedMulti = parseTranscriptFile(multiTurnTxPath);
+assert.equal(parsedMulti.steps.length, 0);
+assert.equal(parsedMulti.focusMilestones.length, 1);
+assert.equal(parsedMulti.focusMilestones[0].title, "【思考规划】正在分析第二轮任务");
 
 // 2. Verify lifecycle hooks + transcript fusion
 applyHookEvent(
