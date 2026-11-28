@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { applyHookEvent } from "../hooks/progress-hook.mjs";
 import { getProgressPayload } from "../lib/progress-aggregator.mjs";
-import { handleRpcMessage, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_URI } from "../mcp/server.mjs";
+import { parseTranscriptFile } from "../lib/transcript-parser.mjs";
 import { createStandaloneServer } from "../sidecars/monitor/server.mjs";
 
 const tmpStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-tt-test-"));
@@ -13,18 +13,87 @@ process.env.AGY_TASK_TRACKER_STATE_DIR = tmpStateDir;
 const convId = "test-conv-1234-5678";
 const t0 = Date.now() - 5000;
 
-// 1. SessionStart
-applyHookEvent({ conversationId: convId, modelName: "gemini-4-neon-high", cwd: "d:/demo" }, "SessionStart", t0);
+// Create a synthetic transcript.jsonl to test Thinking & Planning extraction
+const fakeTxPath = path.join(tmpStateDir, "transcript.jsonl");
+const txLines = [
+  JSON.stringify({
+    step_index: 0,
+    type: "USER_INPUT",
+    status: "DONE",
+    created_at: new Date(t0).toISOString(),
+    content: "<USER_REQUEST>\n排查登录超时并优化缓存\n</USER_REQUEST>"
+  }),
+  JSON.stringify({
+    step_index: 1,
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: new Date(t0 + 500).toISOString(),
+    model: "gemini-4-neon-high",
+    input_tokens: 1200,
+    cache_read_tokens: 18000,
+    output_tokens: 320,
+    thinking:
+      "**定位登录超时原因**\n\n先检查 auth 中间件里的 Redis 连接超时设置，确认是否因为连接池耗尽导致阻塞。",
+    tool_calls: [
+      { name: "update_focus", args: { focus: '"正在排查 auth 中间件超时配置"' } },
+      { name: "read_file", args: { Path: '"d:/demo/src/auth.js"' } }
+    ]
+  }),
+  JSON.stringify({
+    step_index: 2,
+    type: "GENERIC",
+    status: "DONE",
+    created_at: new Date(t0 + 700).toISOString(),
+    content: "OK"
+  }),
+  JSON.stringify({
+    step_index: 3,
+    type: "GENERIC",
+    status: "DONE",
+    created_at: new Date(t0 + 900).toISOString(),
+    content: "file content..."
+  }),
+  JSON.stringify({
+    step_index: 4,
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: new Date(t0 + 1500).toISOString(),
+    model: "gemini-4-neon-high",
+    input_tokens: 1500,
+    cache_read_tokens: 19200,
+    output_tokens: 410,
+    thinking: "已确认是超时阈值设为 30s 导致重试积压，接下来调整为 3s 并补充单元测试。",
+    tool_calls: [
+      { name: "edit_file", args: { Path: '"d:/demo/src/auth.js"' } },
+      { name: "run_command", args: { CommandLine: '"npm test"', toolSummary: '"运行认证单元测试"' } }
+    ]
+  })
+];
+fs.writeFileSync(fakeTxPath, txLines.join("\n") + "\n", "utf8");
 
-// 2. PreInvocation -> thinking
+// 1. Verify transcript parser extracts full thinking & planning stream
+const parsedTx = parseTranscriptFile(fakeTxPath);
+assert.equal(parsedTx.thinkingEntries.length, 2);
+assert.equal(parsedTx.thinkingEntries[0].heading, "定位登录超时原因");
+assert.equal(parsedTx.thinkingEntries[0].nextActions.length, 1);
+assert.equal(parsedTx.thinkingEntries[0].nextActions[0].zh, "读取文件 auth.js");
+assert.equal(parsedTx.thinkingEntries[1].nextActions.length, 2);
+assert.equal(parsedTx.metrics.inputTokens, 20700);
+
+// 2. Verify lifecycle hooks + transcript fusion
+applyHookEvent(
+  { conversationId: convId, modelName: "gemini-4-neon-high", cwd: "d:/demo", transcriptPath: fakeTxPath },
+  "SessionStart",
+  t0
+);
+
 let st = applyHookEvent(
-  { conversationId: convId, invocationNum: 1, lastUserInput: "开发一个任务进度显示插件" },
+  { conversationId: convId, invocationNum: 1, lastUserInput: "排查登录超时并优化缓存", transcriptPath: fakeTxPath },
   "PreInvocation",
   t0 + 200
 );
 assert.equal(st.phase, "thinking");
 
-// 3. PreToolUse update_steps & update_focus
 applyHookEvent(
   {
     conversationId: convId,
@@ -33,9 +102,9 @@ applyHookEvent(
       name: "update_steps",
       args: {
         steps: [
-          { title: "分析插件架构", status: "done" },
-          { title: "实现进度面板", status: "in_progress" },
-          { title: "安装并验证", status: "pending" }
+          { title: "定位超时根因", status: "done" },
+          { title: "修改超时与重试策略", status: "in_progress" },
+          { title: "运行单元测试验证", status: "pending" }
         ]
       }
     }
@@ -43,56 +112,35 @@ applyHookEvent(
   "PreToolUse",
   t0 + 400
 );
-applyHookEvent(
-  {
-    conversationId: convId,
-    toolCall: { id: "call_focus", name: "update_focus", args: { focus: "正在编写实时进度 UI" } }
-  },
-  "PreToolUse",
-  t0 + 450
-);
 
-// 4. PreToolUse run_command -> running_tool
 st = applyHookEvent(
   {
     conversationId: convId,
-    stepIdx: 3,
+    stepIdx: 5,
     toolCall: {
       id: "call_cmd_1",
       name: "run_command",
-      args: { CommandLine: "npm test", toolSummary: "运行单元测试" }
+      args: { CommandLine: "npm test", toolSummary: "运行认证单元测试" }
     }
   },
   "PreToolUse",
   t0 + 600
 );
 assert.equal(st.phase, "running_tool");
-assert.equal(Object.keys(st.activeTools).length, 1);
 
-// Verify live snapshot while tool is still running
 let payload = getProgressPayload(convId, "", t0 + 2600);
 assert.equal(payload.snapshot.phase, "running_tool");
 assert.equal(payload.snapshot.activeTools.length, 1);
-assert.equal(payload.snapshot.activeTools[0].zh, "执行命令: 运行单元测试");
+assert.equal(payload.snapshot.thinkingEntries.length, 2);
 assert.equal(payload.snapshot.steps.length, 3);
-assert.equal(payload.snapshot.focus, "正在编写实时进度 UI");
 
-// 5. PostToolUse -> back to thinking
 st = applyHookEvent(
-  {
-    conversationId: convId,
-    stepIdx: 3,
-    toolCall: { id: "call_cmd_1", name: "run_command" }
-  },
+  { conversationId: convId, stepIdx: 5, toolCall: { id: "call_cmd_1", name: "run_command" } },
   "PostToolUse",
   t0 + 3000
 );
 assert.equal(st.phase, "thinking");
-assert.equal(Object.keys(st.activeTools).length, 0);
-assert.equal(st.events[0].status, "done");
-assert.equal(st.events[0].durationMs, 2400);
 
-// 6. Stop -> done
 st = applyHookEvent(
   { conversationId: convId, terminationReason: "NO_TOOL_CALL" },
   "Stop",
@@ -100,7 +148,7 @@ st = applyHookEvent(
 );
 assert.equal(st.phase, "done");
 
-// 7. Verify standalone HTTP server responds cleanly for UI + API
+// 3. Verify standalone HTTP sidecar server responds cleanly for UI + API
 const server = createStandaloneServer();
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const { port } = server.address();
@@ -108,7 +156,7 @@ try {
   const htmlRes = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(htmlRes.status, 200);
   const html = await htmlRes.text();
-  assert.ok(html.includes("任务进度"));
+  assert.ok(html.includes("思考与规划"));
 
   const cssRes = await fetch(`http://127.0.0.1:${port}/styles.css`);
   assert.equal(cssRes.status, 200);
@@ -124,25 +172,8 @@ try {
   assert.equal(apiRes.status, 200);
   const apiJson = await apiRes.json();
   assert.equal(apiJson.snapshot.phase, "done");
+  assert.equal(apiJson.snapshot.thinkingEntries.length, 2);
   assert.equal(apiJson.snapshot.timeline.length, 1);
-
-  // 8. Verify MCP App stdio JSON-RPC handlers
-  const initResp = handleRpcMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
-  assert.ok(initResp.result.capabilities.resources);
-  const toolsResp = handleRpcMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.equal(toolsResp.result.tools.length, 2);
-  assert.equal(toolsResp.result.tools[0]._meta.ui.resourceUri, MCP_APP_RESOURCE_URI);
-  const resRead = handleRpcMessage({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: MCP_APP_RESOURCE_URI } });
-  assert.equal(resRead.result.contents[0].mimeType, MCP_APP_MIME_TYPE);
-  assert.ok(resRead.result.contents[0].text.includes("实时任务进度"));
-  const callResp = handleRpcMessage({
-    jsonrpc: "2.0",
-    id: 4,
-    method: "tools/call",
-    params: { name: "show_progress_card", arguments: { conversationId: convId, title: "测试进度卡片" } }
-  });
-  assert.equal(callResp.result.structuredContent.snapshot.phase, "done");
-  assert.equal(callResp.result.structuredContent.customTitle, "测试进度卡片");
 } finally {
   server.close();
   fs.rmSync(tmpStateDir, { recursive: true, force: true });

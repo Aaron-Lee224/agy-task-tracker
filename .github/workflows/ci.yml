@@ -22,7 +22,7 @@ jobs:
 
       - name: Validate JSON manifests
         run: |
-          node -e "const fs=require('fs'); for (const f of ['plugin.json','hooks.json','mcp_config.json','sidecars/monitor/sidecar.json']) { JSON.parse(fs.readFileSync(f,'utf8')); console.log('VALID:', f); }"
+          node -e "const fs=require('fs'); for (const f of ['plugin.json','hooks.json','sidecars/monitor/sidecar.json']) { JSON.parse(fs.readFileSync(f,'utf8')); console.log('VALID:', f); }"
 
-      - name: Run unit, HTTP sidecar, and MCP App tests
+      - name: Run unit and HTTP sidecar tests
         run: node test/verify.mjs

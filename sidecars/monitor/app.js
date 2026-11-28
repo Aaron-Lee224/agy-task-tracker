@@ -5,34 +5,44 @@
 
   const I18N = {
     zh: {
-      appTitle: "任务进度",
+      appTitle: "任务进度与思考",
       connected: "实时监听",
-      busy: "执行中",
+      busy: "运行中",
       offline: "重连中...",
       followCurrent: "回到当前",
       timerRunning: "本轮耗时",
       timerDone: "总耗时",
-      stepsTitle: "任务阶段进度",
+      stepsTitle: "任务进度",
       autoInferred: "自动推断",
       explicitSteps: "任务清单",
-      stepsEmpty: "发送任务后，这里会自动展示执行阶段与步骤清单",
+      stepsEmpty: "发送任务后，这里会自动展示当前任务进度与阶段清单",
       subagentsTitle: "并行子代理",
-      timelineTitle: "实时执行明细",
+      tabThinking: "思考与规划",
+      tabOps: "操作明细",
+      thinkingEmpty: "暂无本轮思考与规划记录；模型开始推理后会自动实时呈现",
       timelineEmpty: "暂无工具调用记录",
+      liveThinkingTitle: "模型正在深度思考与规划下一步...",
+      liveFinalizingTitle: "模型正在汇总结论并组织回复...",
+      liveThinkingContextPrefix: "当前关注：",
+      liveThinkingLastOpPrefix: "刚完成：",
+      thinkStepPrefix: "思考与规划 #",
+      thinkFinalReply: "准备输出最终回复",
+      thinkNextActions: "规划决策 →",
+      expandMore: "点击展开完整思考内容",
+      collapseText: "点击收起",
       fltAll: "全部",
       fltEdit: "编辑",
       fltCmd: "命令",
       fltErr: "异常",
+      mThoughts: "思考轮次",
       mTools: "工具调用",
       mFiles: "读 / 写文件",
-      mCmds: "终端命令",
       mTokens: "上下文 Token",
-      thinkingTag: "思路",
       errorTag: "异常",
       inProgressTag: "进行中",
       idleHeadline: "当前暂无进行中的任务",
       doneHeadline: "本轮任务已完成",
-      thinkingHeadline: "正在分析上下文并规划下一步...",
+      thinkingHeadline: "正在深度思考与规划下一步方案...",
       finalizingHeadline: "正在汇总结果并生成回复...",
       waitingHeadline: "正在等待你的确认或选择...",
       canceledHeadline: "任务已被用户取消",
@@ -62,9 +72,9 @@
       }
     },
     en: {
-      appTitle: "Task Tracker",
+      appTitle: "Progress & Thinking",
       connected: "Live",
-      busy: "Running",
+      busy: "Active",
       offline: "Reconnecting…",
       followCurrent: "Follow Current",
       timerRunning: "Elapsed",
@@ -72,24 +82,34 @@
       stepsTitle: "Task Progress",
       autoInferred: "Auto Stages",
       explicitSteps: "Checklist",
-      stepsEmpty: "Stages and task steps will appear automatically once a task starts.",
+      stepsEmpty: "Task progress and step checklists appear automatically once a task starts.",
       subagentsTitle: "Subagents",
-      timelineTitle: "Live Activity",
+      tabThinking: "Thinking & Plan",
+      tabOps: "Operations",
+      thinkingEmpty: "No thinking entries in this turn yet; reasoning appears here in real time.",
       timelineEmpty: "No tool calls yet",
+      liveThinkingTitle: "Model is thinking & planning the next step…",
+      liveFinalizingTitle: "Synthesizing results and drafting response…",
+      liveThinkingContextPrefix: "Focus: ",
+      liveThinkingLastOpPrefix: "Just finished: ",
+      thinkStepPrefix: "Reasoning #",
+      thinkFinalReply: "Drafting final answer",
+      thinkNextActions: "Planned actions →",
+      expandMore: "Click to expand full reasoning",
+      collapseText: "Click to collapse",
       fltAll: "All",
       fltEdit: "Edits",
       fltCmd: "Cmds",
       fltErr: "Errors",
+      mThoughts: "Thoughts",
       mTools: "Tool Calls",
       mFiles: "Read / Edit",
-      mCmds: "Commands",
       mTokens: "Context Tokens",
-      thinkingTag: "Plan",
       errorTag: "Error",
       inProgressTag: "Active",
       idleHeadline: "No active task right now",
       doneHeadline: "Current turn completed",
-      thinkingHeadline: "Analyzing context and planning next step…",
+      thinkingHeadline: "Thinking & planning next steps…",
       finalizingHeadline: "Synthesizing results and drafting response…",
       waitingHeadline: "Waiting for your input…",
       canceledHeadline: "Task canceled by user",
@@ -122,29 +142,24 @@
 
   const state = {
     lang: loadSaved("agy_tt_lang", "zh"),
-    themeMode: loadSaved("agy_tt_theme", "auto"), // auto | light | dark
+    themeMode: loadSaved("agy_tt_theme", "auto"),
+    activeTab: "thinking", // thinking | ops
     filter: "all",
     selectedConvId: "",
     lastHostConvId: "",
-    expandedIds: new Set(),
+    expandedOps: new Set(),
+    expandedThoughts: new Set(),
     lastData: null,
     serverOffsetMs: 0,
     pollTimer: null
   };
 
   function loadSaved(key, fallback) {
-    try {
-      const v = localStorage.getItem(key);
-      return v || fallback;
-    } catch {
-      return fallback;
-    }
+    try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
   }
 
   function savePref(key, val) {
-    try {
-      localStorage.setItem(key, val);
-    } catch {}
+    try { localStorage.setItem(key, val); } catch {}
   }
 
   function t(key) {
@@ -170,16 +185,14 @@
 
   function applyTheme() {
     const scheme =
-      state.themeMode === "dark"
-        ? "dark"
-        : state.themeMode === "light"
-          ? "light"
-          : detectHostDark()
-            ? "dark"
-            : "light";
+      state.themeMode === "dark" ? "dark" :
+      state.themeMode === "light" ? "light" :
+      detectHostDark() ? "dark" : "light";
     document.documentElement.dataset.scheme = scheme;
     $("theme-btn").textContent =
-      state.themeMode === "auto" ? "Auto" : state.themeMode === "dark" ? (state.lang === "zh" ? "深色" : "Dark") : state.lang === "zh" ? "浅色" : "Light";
+      state.themeMode === "auto" ? "Auto" :
+      state.themeMode === "dark" ? (state.lang === "zh" ? "深色" : "Dark") :
+      (state.lang === "zh" ? "浅色" : "Light");
   }
 
   function applyStaticLabels() {
@@ -189,19 +202,29 @@
     $("steps-title").textContent = t("stepsTitle");
     $("steps-empty").textContent = t("stepsEmpty");
     $("subagents-title").textContent = t("subagentsTitle");
-    $("timeline-title").textContent = t("timelineTitle");
+    $("tab-thinking-label").textContent = t("tabThinking");
+    $("tab-ops-label").textContent = t("tabOps");
+    $("thinking-empty").textContent = t("thinkingEmpty");
     $("timeline-empty").textContent = t("timelineEmpty");
     $("flt-all").textContent = t("fltAll");
     $("flt-edit").textContent = t("fltEdit");
     $("flt-cmd").textContent = t("fltCmd");
     $("flt-err").textContent = t("fltErr");
+    $("lbl-m-thoughts").textContent = t("mThoughts");
     $("lbl-m-tools").textContent = t("mTools");
     $("lbl-m-files").textContent = t("mFiles");
-    $("lbl-m-cmds").textContent = t("mCmds");
     $("lbl-m-tokens").textContent = t("mTokens");
-    $("thinking-tag").textContent = t("thinkingTag");
     $("error-tag").textContent = t("errorTag");
     applyTheme();
+  }
+
+  function applyActiveTab() {
+    const isThinking = state.activeTab === "thinking";
+    $("tab-thinking").classList.toggle("is-active", isThinking);
+    $("tab-ops").classList.toggle("is-active", !isThinking);
+    $("panel-thinking").classList.toggle("hidden", !isThinking);
+    $("panel-ops").classList.toggle("hidden", isThinking);
+    $("ops-filter-bar").classList.toggle("hidden", isThinking);
   }
 
   function getHostConversationId() {
@@ -220,8 +243,7 @@
     const secs = totalSec % 60;
     if (mins >= 60) {
       const hrs = Math.floor(mins / 60);
-      const remM = mins % 60;
-      return `${hrs}:${String(remM).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      return `${hrs}:${String(mins % 60).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     }
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
@@ -230,9 +252,13 @@
     const n = Math.max(0, Number(ms) || 0);
     if (n < 1000) return `${Math.round(n)}ms`;
     if (n < 60000) return `${(n / 1000).toFixed(1)}s`;
-    const m = Math.floor(n / 60000);
-    const s = Math.round((n % 60000) / 1000);
-    return `${m}m${s}s`;
+    return `${Math.floor(n / 60000)}m${Math.round((n % 60000) / 1000)}s`;
+  }
+
+  function formatClock(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
   }
 
   function formatTokens(n) {
@@ -252,20 +278,11 @@
   }
 
   async function fetchProgress(conversationId) {
-    const payload = { conversationId: conversationId || "" };
-    if (window.sidecar?.fetch) {
-      const res = await window.sidecar.fetch("/api/progress", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    }
-    const res = await fetch("/api/progress", {
+    const fetcher = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+    const res = await fetcher("/api/progress", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({ conversationId: conversationId || "" })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
@@ -302,21 +319,95 @@
     $("conv-follow-btn").classList.toggle("hidden", !showFollow);
   }
 
+  function renderThinkingFeed(snap, phase) {
+    const entries = Array.isArray(snap.thinkingEntries) ? snap.thinkingEntries : [];
+    $("thinking-count").textContent = String(entries.length);
+
+    // Live Thinking Banner when model is actively reasoning
+    const banner = $("live-thinking-banner");
+    const isReasoning = phase === "thinking" || phase === "finalizing";
+    if (isReasoning) {
+      banner.classList.remove("hidden");
+      $("live-thinking-title").textContent =
+        phase === "finalizing" ? t("liveFinalizingTitle") : t("liveThinkingTitle");
+      const lastOp = Array.isArray(snap.timeline) && snap.timeline.length > 0 ? snap.timeline[snap.timeline.length - 1] : null;
+      const parts = [];
+      if (snap.focus) parts.push(`${t("liveThinkingContextPrefix")}${snap.focus}`);
+      if (lastOp) parts.push(`${t("liveThinkingLastOpPrefix")}${state.lang === "zh" ? lastOp.zh : lastOp.en}`);
+      $("live-thinking-sub").textContent = parts.join(" · ");
+      $("live-thinking-sub").classList.toggle("hidden", parts.length === 0);
+    } else {
+      banner.classList.add("hidden");
+    }
+
+    const listEl = $("thinking-list");
+    const emptyEl = $("thinking-empty");
+    if (entries.length === 0) {
+      emptyEl.classList.toggle("hidden", isReasoning);
+      listEl.innerHTML = "";
+      return;
+    }
+
+    emptyEl.classList.add("hidden");
+    const reversed = entries.slice().reverse();
+    listEl.innerHTML = reversed
+      .map((entry, revIdx) => {
+        const seqNum = entries.length - revIdx;
+        const isLatest = revIdx === 0;
+        const expanded = state.expandedThoughts.has(entry.id) || isLatest;
+        const paras = Array.isArray(entry.paragraphs) && entry.paragraphs.length > 0
+          ? entry.paragraphs
+          : [entry.summary || entry.fullText || ""];
+        const totalChars = paras.reduce((acc, p) => acc + p.length, 0);
+        const canToggle = totalChars > 180 || paras.length > 2;
+        const bodyHtml = paras.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+        const actions = Array.isArray(entry.nextActions) ? entry.nextActions : [];
+        let actionsHtml = "";
+        if (actions.length > 0) {
+          actionsHtml = `
+            <div class="think-actions">
+              <span class="think-actions-lbl">${escapeHtml(t("thinkNextActions"))}</span>
+              ${actions
+                .map((a) => `<span class="think-action-chip">${escapeHtml(state.lang === "zh" ? a.zh : a.en)}</span>`)
+                .join("")}
+            </div>`;
+        } else if (entry.isFinalResponse) {
+          actionsHtml = `
+            <div class="think-actions">
+              <span class="think-actions-lbl">${escapeHtml(t("thinkNextActions"))}</span>
+              <span class="think-action-chip">${escapeHtml(t("thinkFinalReply"))}</span>
+            </div>`;
+        }
+        return `
+          <article class="think-card ${isLatest ? "is-latest" : ""}" data-think-id="${escapeHtml(entry.id)}">
+            <div class="think-head">
+              <span class="think-badge">● ${escapeHtml(t("thinkStepPrefix"))}${seqNum}</span>
+              <span class="think-time">${formatClock(entry.createdAt)}</span>
+            </div>
+            ${entry.heading ? `<div class="think-heading">${escapeHtml(entry.heading)}</div>` : ""}
+            <div class="think-body ${!expanded && canToggle ? "is-clamped" : ""}">${bodyHtml}</div>
+            ${canToggle ? `<div class="think-expand-hint">${escapeHtml(expanded ? t("collapseText") : t("expandMore"))}</div>` : ""}
+            ${actionsHtml}
+          </article>
+        `;
+      })
+      .join("");
+  }
+
   function renderSnapshot(data) {
     const snap = data.snapshot || {};
     const phase = snap.phase || "idle";
     const phases = I18N[state.lang].phases;
     const isBusy = phase === "thinking" || phase === "running_tool" || phase === "finalizing" || phase === "waiting_user";
 
-    // Live pill
     const pill = $("live-pill");
     pill.className = `live-pill ${phase === "error" ? "is-error" : isBusy ? "is-busy" : "is-live"}`;
     $("live-pill-text").textContent = isBusy ? t("busy") : t("connected");
 
-    // Hero card
     const hero = $("hero-card");
     hero.className = `card hero-card phase-${phase}`;
     $("phase-label").textContent = phases[phase] || phase;
+    $("phase-timer").classList.toggle("hidden", !(phase === "thinking" || phase === "finalizing"));
 
     const modelBadge = $("model-badge");
     if (snap.model) {
@@ -328,13 +419,13 @@
 
     $("timer-label").textContent = isBusy ? t("timerRunning") : t("timerDone");
 
-    // Hero headline
+    // Focus headline
     let headline = "";
-    if (snap.activeTools && snap.activeTools.length > 0) {
+    if (snap.focus) {
+      headline = snap.focus;
+    } else if (snap.activeTools && snap.activeTools.length > 0) {
       const first = snap.activeTools[0];
       headline = state.lang === "zh" ? first.zh : first.en;
-    } else if (snap.focus) {
-      headline = snap.focus;
     } else if (phase === "thinking") {
       headline = snap.thinking || t("thinkingHeadline");
     } else if (phase === "finalizing") {
@@ -376,8 +467,7 @@
                 <span class="active-tool-name" title="${escapeHtml(tool.detail || label)}">${escapeHtml(label)}</span>
               </div>
               <span class="active-tool-time">${formatDurationShort(tool.elapsedMs || 0)}</span>
-            </div>
-          `;
+            </div>`;
         })
         .join("");
     } else {
@@ -385,16 +475,7 @@
       activeWrap.innerHTML = "";
     }
 
-    // Thinking insight
-    const thinkBox = $("thinking-box");
-    if (snap.thinking && snap.thinking !== headline && (isBusy || phase === "done")) {
-      $("thinking-text").textContent = snap.thinking;
-      thinkBox.classList.remove("hidden");
-    } else {
-      thinkBox.classList.add("hidden");
-    }
-
-    // Error box
+    // Error banner
     const errBox = $("error-box");
     if (snap.lastError && (phase === "error" || snap.terminationReason === "ERROR")) {
       $("error-text").textContent = snap.lastError;
@@ -403,7 +484,7 @@
       errBox.classList.add("hidden");
     }
 
-    // Steps Checklist
+    // Steps checklist
     const steps = Array.isArray(snap.steps) ? snap.steps : [];
     const stepsList = $("steps-list");
     const stepsEmpty = $("steps-empty");
@@ -414,10 +495,10 @@
       srcTag.textContent = snap.stepsSource === "explicit" ? t("explicitSteps") : t("autoInferred");
       const doneCount = steps.filter((s) => s.status === "done" || s.status === "skipped").length;
       const inProg = steps.some((s) => s.status === "in_progress") ? 0.35 : 0;
-      const pct = Math.min(100, Math.round(((doneCount + inProg) / steps.length) * 100));
+      const pct = doneCount === steps.length ? 100 : Math.min(99, Math.round(((doneCount + inProg) / steps.length) * 100));
       $("steps-progress-text").textContent = `${doneCount} / ${steps.length} · ${pct}%`;
       const bar = $("steps-progress-bar");
-      bar.style.width = `${doneCount === steps.length ? 100 : pct}%`;
+      bar.style.width = `${pct}%`;
       bar.classList.toggle("is-complete", doneCount === steps.length);
 
       stepsList.innerHTML = steps
@@ -432,8 +513,7 @@
               <span class="step-icon ${st}">${iconChar}</span>
               <span class="step-title">${escapeHtml(title)}</span>
               ${badge}
-            </li>
-          `;
+            </li>`;
         })
         .join("");
     } else {
@@ -454,9 +534,7 @@
         .map((sub) => {
           const pLabel = phases[sub.phase] || sub.phase;
           const subActivity = sub.activeTool
-            ? state.lang === "zh"
-              ? sub.activeTool.zh
-              : sub.activeTool.en
+            ? state.lang === "zh" ? sub.activeTool.zh : sub.activeTool.en
             : sub.focus || pLabel;
           return `
             <div class="subagent-row" data-conv="${escapeHtml(sub.conversationId)}">
@@ -465,15 +543,17 @@
                 <div class="subagent-sub">${escapeHtml(subActivity)}</div>
               </div>
               <span class="tl-status ${sub.phase === "error" ? "error" : sub.phase === "done" ? "done" : "running"}">${escapeHtml(pLabel)}</span>
-            </div>
-          `;
+            </div>`;
         })
         .join("");
     } else {
       subCard.classList.add("hidden");
     }
 
-    // Timeline (newest first so current activity is immediately visible)
+    // Thinking & Planning Feed
+    renderThinkingFeed(snap, phase);
+
+    // Operations Timeline
     const rawTimeline = Array.isArray(snap.timeline) ? snap.timeline : [];
     const filtered = rawTimeline
       .filter((ev) => {
@@ -489,7 +569,6 @@
     const tlList = $("timeline-list");
     const tlEmpty = $("timeline-empty");
     const cats = I18N[state.lang].cats;
-
     if (filtered.length > 0) {
       tlEmpty.classList.add("hidden");
       tlList.innerHTML = filtered
@@ -498,7 +577,7 @@
           const catLabel = cats[ev.category] || cats.tool;
           const stCls = ev.status === "running" ? "running" : ev.status === "error" ? "error" : "done";
           const stText = ev.status === "running" ? t("statusRunning") : ev.status === "error" ? t("statusError") : t("statusDone");
-          const expanded = state.expandedIds.has(ev.id);
+          const expanded = state.expandedOps.has(ev.id);
           const hasDetails = Boolean(ev.detail || ev.command || ev.filePath || ev.error);
           const detailHtml =
             expanded && hasDetails
@@ -520,8 +599,7 @@
                 </div>
               </div>
               ${detailHtml}
-            </div>
-          `;
+            </div>`;
         })
         .join("");
     } else {
@@ -531,11 +609,11 @@
 
     // Metrics
     const m = snap.metrics || {};
+    $("val-m-thoughts").textContent = String(Array.isArray(snap.thinkingEntries) ? snap.thinkingEntries.length : 0);
     $("val-m-tools").textContent = String(m.toolCalls || 0);
     const readN = Array.isArray(m.filesRead) ? m.filesRead.length : 0;
     const editN = Array.isArray(m.filesEdited) ? m.filesEdited.length : 0;
     $("val-m-files").textContent = `${readN} / ${editN}`;
-    $("val-m-cmds").textContent = String(m.commandCount || 0);
     $("val-m-tokens").textContent = formatTokens(m.inputTokens);
 
     updateTimers();
@@ -555,7 +633,12 @@
       $("turn-timer").textContent = "00:00";
     }
 
-    // Smoothly tick running tool durations
+    if ((phase === "thinking" || phase === "finalizing") && snap.phaseStartedAt > 0) {
+      const thinkDur = formatElapsed(now - snap.phaseStartedAt);
+      $("phase-timer").textContent = thinkDur;
+      $("live-thinking-timer").textContent = thinkDur;
+    }
+
     document.querySelectorAll(".active-tool-row[data-started]").forEach((row) => {
       const started = Number(row.dataset.started || 0);
       if (started > 0) {
@@ -625,6 +708,13 @@
     pollOnce();
   });
 
+  document.querySelectorAll(".main-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activeTab = btn.dataset.tab || "thinking";
+      applyActiveTab();
+    });
+  });
+
   document.querySelectorAll(".filter-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.filter = btn.dataset.filter || "all";
@@ -633,16 +723,21 @@
     });
   });
 
+  $("thinking-list").addEventListener("click", (e) => {
+    const card = e.target.closest(".think-card");
+    if (!card || !card.dataset.thinkId) return;
+    const id = card.dataset.thinkId;
+    if (state.expandedThoughts.has(id)) state.expandedThoughts.delete(id);
+    else state.expandedThoughts.add(id);
+    if (state.lastData) renderSnapshot(state.lastData);
+  });
+
   $("timeline-list").addEventListener("click", (e) => {
     const item = e.target.closest(".tl-item");
-    if (!item) return;
+    if (!item || !item.dataset.id) return;
     const id = item.dataset.id;
-    if (!id) return;
-    if (state.expandedIds.has(id)) {
-      state.expandedIds.delete(id);
-    } else {
-      state.expandedIds.add(id);
-    }
+    if (state.expandedOps.has(id)) state.expandedOps.delete(id);
+    else state.expandedOps.add(id);
     if (state.lastData) renderSnapshot(state.lastData);
   });
 
@@ -657,8 +752,8 @@
     if (!document.hidden) pollOnce();
   });
 
-  // Boot
   applyStaticLabels();
+  applyActiveTab();
   setInterval(updateTimers, 250);
   setInterval(() => {
     if (state.themeMode === "auto") applyTheme();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>任务进度看板 · Task Tracker</title>
+  <title>任务进度与思考看板 · Task Tracker</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -19,7 +19,7 @@
               <path d="M12 7v5l3 2"></path>
             </svg>
           </span>
-          <span id="app-title" class="brand-title">任务进度</span>
+          <span id="app-title" class="brand-title">任务进度与思考</span>
         </div>
         <span id="live-pill" class="live-pill is-idle" title="实时同步状态">
           <span class="live-dot"></span>
@@ -35,17 +35,18 @@
     <!-- Conversation Selector -->
     <section class="conv-bar">
       <select id="conv-select" class="conv-select" aria-label="选择对话"></select>
-      <button id="conv-follow-btn" type="button" class="chip-btn hidden" title="回到当前对话">跟随当前</button>
+      <button id="conv-follow-btn" type="button" class="chip-btn hidden" title="回到当前对话">回到当前</button>
     </section>
 
     <!-- Main Scroll Area -->
     <main class="content">
-      <!-- Hero Current Phase Card -->
+      <!-- 1. Hero Task Progress Card -->
       <section id="hero-card" class="card hero-card phase-idle">
         <div class="hero-top">
           <div class="phase-badge-row">
             <span id="phase-dot" class="phase-dot"></span>
             <span id="phase-label" class="phase-label">等待任务</span>
+            <span id="phase-timer" class="phase-timer hidden">00:00</span>
             <span id="model-badge" class="meta-pill hidden"></span>
           </div>
           <div class="hero-timer-wrap">
@@ -57,39 +58,33 @@
         <div id="focus-headline" class="focus-headline">当前暂无进行中的任务</div>
         <div id="prompt-subline" class="prompt-subline hidden"></div>
 
-        <!-- Running Tools Strip -->
+        <!-- Live Running Tools Strip (shown only when a tool is currently executing) -->
         <div id="active-tools-wrap" class="active-tools-wrap hidden"></div>
-
-        <!-- Thinking Insight -->
-        <div id="thinking-box" class="thinking-box hidden">
-          <span class="thinking-tag" id="thinking-tag">思路</span>
-          <span id="thinking-text" class="thinking-text"></span>
-        </div>
 
         <!-- Error Banner -->
         <div id="error-box" class="error-box hidden">
           <span class="error-tag" id="error-tag">异常</span>
           <span id="error-text" class="error-text"></span>
         </div>
-      </section>
 
-      <!-- Task Steps Checklist Card -->
-      <section id="steps-card" class="card">
-        <div class="card-header">
-          <div class="card-title-group">
-            <h2 id="steps-title" class="card-title">任务阶段进度</h2>
-            <span id="steps-source-tag" class="subtle-pill hidden">自动推断</span>
+        <!-- Compact Task Progress Bar & Steps Checklist -->
+        <div class="steps-section">
+          <div class="steps-header">
+            <div class="card-title-group">
+              <span id="steps-title" class="steps-label">任务进度</span>
+              <span id="steps-source-tag" class="subtle-pill hidden">自动推断</span>
+            </div>
+            <span id="steps-progress-text" class="progress-ratio">0 / 0</span>
           </div>
-          <span id="steps-progress-text" class="progress-ratio">0 / 0</span>
+          <div class="progress-track">
+            <div id="steps-progress-bar" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <ol id="steps-list" class="steps-list"></ol>
+          <div id="steps-empty" class="empty-hint">发送任务后，这里会自动展示当前任务进度与阶段清单</div>
         </div>
-        <div class="progress-track">
-          <div id="steps-progress-bar" class="progress-fill" style="width: 0%"></div>
-        </div>
-        <ol id="steps-list" class="steps-list"></ol>
-        <div id="steps-empty" class="empty-hint">发送任务后，这里会自动展示执行阶段与步骤清单</div>
       </section>
 
-      <!-- Child Subagents Card (auto-shown when subagents exist) -->
+      <!-- 2. Child Subagents Card (auto-shown when subagents exist) -->
       <section id="subagents-card" class="card hidden">
         <div class="card-header">
           <h2 id="subagents-title" class="card-title">并行子代理</h2>
@@ -98,37 +93,62 @@
         <div id="subagents-list" class="subagents-list"></div>
       </section>
 
-      <!-- Execution Timeline Card -->
-      <section id="timeline-card" class="card">
-        <div class="card-header">
-          <div class="card-title-group">
-            <h2 id="timeline-title" class="card-title">实时执行明细</h2>
-            <span id="timeline-count" class="subtle-pill">0</span>
+      <!-- 3. Primary Tabbed Feed: Thinking & Planning (default) | Operations -->
+      <section class="card feed-card">
+        <div class="feed-tabs-bar">
+          <div class="main-tabs" role="tablist">
+            <button type="button" role="tab" id="tab-thinking" class="main-tab is-active" data-tab="thinking">
+              <span id="tab-thinking-label">思考与规划</span>
+              <span id="thinking-count" class="tab-badge">0</span>
+            </button>
+            <button type="button" role="tab" id="tab-ops" class="main-tab" data-tab="ops">
+              <span id="tab-ops-label">操作明细</span>
+              <span id="timeline-count" class="tab-badge">0</span>
+            </button>
           </div>
-          <div class="filter-bar" role="tablist">
+          <div id="ops-filter-bar" class="filter-bar hidden" role="tablist">
             <button type="button" class="filter-btn is-active" data-filter="all" id="flt-all">全部</button>
             <button type="button" class="filter-btn" data-filter="edit" id="flt-edit">编辑</button>
             <button type="button" class="filter-btn" data-filter="command" id="flt-cmd">命令</button>
             <button type="button" class="filter-btn" data-filter="error" id="flt-err">异常</button>
           </div>
         </div>
-        <div id="timeline-list" class="timeline-list"></div>
-        <div id="timeline-empty" class="empty-hint">暂无工具调用记录</div>
+
+        <!-- Panel A: Thinking & Planning Stream -->
+        <div id="panel-thinking" class="feed-panel">
+          <!-- Live Thinking Indicator while model is actively reasoning -->
+          <div id="live-thinking-banner" class="live-thinking-banner hidden">
+            <div class="live-thinking-head">
+              <span class="thinking-pulse-ring" aria-hidden="true"></span>
+              <span id="live-thinking-title" class="live-thinking-title">模型正在深度思考与规划下一步...</span>
+              <span id="live-thinking-timer" class="live-thinking-timer">00:00</span>
+            </div>
+            <div id="live-thinking-sub" class="live-thinking-sub"></div>
+          </div>
+          <div id="thinking-list" class="thinking-list"></div>
+          <div id="thinking-empty" class="empty-hint">暂无本轮思考与规划记录；模型开始推理后会自动实时呈现</div>
+        </div>
+
+        <!-- Panel B: Operations Timeline -->
+        <div id="panel-ops" class="feed-panel hidden">
+          <div id="timeline-list" class="timeline-list"></div>
+          <div id="timeline-empty" class="empty-hint">暂无工具调用记录</div>
+        </div>
       </section>
 
-      <!-- Metrics Footer Card -->
+      <!-- 4. Compact Metrics Footer -->
       <section class="card metrics-card">
+        <div class="metric-item">
+          <span id="lbl-m-thoughts" class="metric-label">思考轮次</span>
+          <span id="val-m-thoughts" class="metric-value">0</span>
+        </div>
         <div class="metric-item">
           <span id="lbl-m-tools" class="metric-label">工具调用</span>
           <span id="val-m-tools" class="metric-value">0</span>
         </div>
         <div class="metric-item">
-          <span id="lbl-m-files" class="metric-label">读写文件</span>
+          <span id="lbl-m-files" class="metric-label">读 / 写文件</span>
           <span id="val-m-files" class="metric-value">0 / 0</span>
-        </div>
-        <div class="metric-item">
-          <span id="lbl-m-cmds" class="metric-label">终端命令</span>
-          <span id="val-m-cmds" class="metric-value">0</span>
         </div>
         <div class="metric-item">
           <span id="lbl-m-tokens" class="metric-label">上下文 Token</span>

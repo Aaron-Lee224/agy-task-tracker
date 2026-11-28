@@ -1,9 +1,9 @@
 <div align="center">
   <img src="assets/logo.svg" width="84" height="84" alt="agy-task-tracker logo" />
-  <h1>agy-task-tracker · 任务进度看板</h1>
+  <h1>agy-task-tracker · 任务进度与思考看板</h1>
   <p>
-    <strong>为 Google Antigravity 打造的实时任务进程可视化插件</strong><br/>
-    告别模糊的 <code>Working...</code> —— 在<strong>主对话窗口</strong>与<strong>右侧边栏</strong>双端实时查看任务阶段、步骤进度条、运行中工具耗时与操作明细。
+    <strong>为 Google Antigravity 打造的实时任务进度与思考规划可视化插件（100% 零依赖纯 Node.js）</strong><br/>
+    告别模糊的 <code>Working...</code> 黑盒等待 —— 聚焦展示<strong>任务阶段进度</strong>与模型的<strong>深度思考及规划过程</strong>，无冗余卡片刷屏。
   </p>
   <p>
     <strong>简体中文</strong> · <a href="./README.en.md">English</a>
@@ -14,28 +14,27 @@
 
 ## ✨ 为什么做这个插件？
 
-在使用 Antigravity 处理多步编码、排查或终端任务时，界面常常长时间只显示一个笼统的 `Working`，你很难知道：
-- Agent 现在到底是在思考、读文件、改代码，还是卡在某条终端命令上？
-- 当前命令已经跑了多少秒？整个任务完成了几步、还剩几步？
-- 派生的子代理正在干什么？
+在使用 Antigravity 时，执行文件读写或终端命令时往往能看到具体操作，但最容易让人心里没底的是 **思考与规划阶段**：界面一直停在 `Working`，你不知道模型到底在分析什么、卡在哪一步、准备采用什么方案。
 
-**`agy-task-tracker`** 通过 **Lifecycle Hooks + Transcript 增量解析 + MCP App 内嵌卡片 + Sidecar 侧边栏看板** 四位一体架构，彻底解决“黑盒等待”问题。
+**`agy-task-tracker v2.0`** 专注解决这两个核心问题：
+1. **在主对话窗口原生透明化（无冗余卡片）**：实时用具体中文更新状态焦点、步骤勾选清单，并在关键节点用 1~2 句话简洁交代思考判断与下一步计划。
+2. **在右侧边栏完整呈现「思考与规划」实时时间流**：实时显示正在思考的秒表计时、每一轮推理与规划的完整要点，以及每次思考后决定的下一步操作。
 
 ## 🚀 核心特性
 
-- **每轮对话自动呈现实时进度卡片（主对话窗口内嵌）**
-  - 基于官方 `@modelcontextprotocol/ext-apps` 打包的单文件 MCP App 卡片，零运行时依赖。
-  - 每一轮涉及工具调用的任务都会自动在当前对话最新位置嵌入实时进度卡片，显示执行阶段、步骤进度条、运行中工具实时耗时与最近操作明细。
-  - 本轮完成后旧卡片自动冻结为历史快照停止轮询，绝不浪费资源，也不与新一轮卡片冲突。
-- **接管主窗口原生中文进度条与步骤清单**
-  - 内置轻量规则（`rules/AGENTS.md`），自动引导 Agent 在每个阶段切换时用中文更新 `update_focus` 与 `update_steps`。
-- **零延迟实时采集（6 大生命周期 Hook）**
-  - 监听 `SessionStart`、`PreInvocation`、`PreToolUse`、`PostToolUse`、`PostInvocation`、`Stop` 全事件。
-  - 在慢命令执行**之前**立即上报运行态与开始时间，毫秒级刷新计时器，只读观测不干预权限策略。
-- **右侧常驻完整监控看板（Sidecar UI）**
-  - 支持多对话下拉切换、按「全部 / 编辑 / 命令 / 异常」过滤时间线、点击展开完整参数与报错、并行子代理实时状态追踪。
-  - 自动适配 Antigravity 深浅色主题，支持中英文一键切换。
-  - 安装脚本自动修复 Windows 非 ASCII（中文）用户目录下 Sidecar `node.cmd` 无法启动的问题。
+- **实时思考与规划时间流（默认主视图）**
+  - 模型处于思考/规划阶段时，顶部脉动展示 **「模型正在深度思考与规划下一步...」** 与实时计时器。
+  - 完整提取本轮每一次 `PLANNER_RESPONSE` 的思考与规划内容，关联展示 **「规划决策 → 下一步操作」** 标签，支持点击展开/收起全文。
+- **清晰的任务进度条与步骤清单**
+  - 自动同步 `update_steps` 任务步骤清单与 `update_focus` 焦点状态，实时渲染完成百分比。
+  - 未显式提交步骤时，自动根据执行轨迹推断 4 阶段进度（理解需求 → 检索上下文 → 执行修改 → 验证输出）。
+- **主对话窗口原生优化（零卡片干扰）**
+  - 通过精简规则 [rules/AGENTS.md](./rules/AGENTS.md) 驱动原生状态条、步骤清单与 1~2 句简洁思考规划简报，界面清爽不刷屏。
+- **零延迟 6 大生命周期 Hook + 操作明细标签页**
+  - 只读监听 `SessionStart`、`PreInvocation`、`PreToolUse`、`PostToolUse`、`PostInvocation`、`Stop`，不干扰权限策略。
+  - 按需切到 **「操作明细」** 标签即可查看与筛选全部文件/命令记录，并支持并行子代理追踪、多对话切换与深浅色主题自适应。
+- **100% 零依赖 & Windows 中文目录兼容**
+  - 无需 `npm install`，纯 Node.js 原生模块实现；安装脚本自动在 Windows 下锁定真实 `node.exe` 路径，规避中文用户目录下 Sidecar 启动失败问题。
 
 ## 📦 快速安装
 
@@ -47,7 +46,7 @@ cd agy-task-tracker
 node scripts/install.mjs
 ```
 
-安装脚本会自动将插件复制到 `~/.gemini/config/plugins/task-tracker/`，**无需重启 Antigravity**，下一轮对话起自动生效。
+安装脚本会自动将插件复制到 `~/.gemini/config/plugins/task-tracker/`（从 v1.x 升级时会自动清理旧版卡片文件），**无需重启 Antigravity**，下一轮对话起自动生效。
 
 ### 卸载
 
@@ -67,42 +66,31 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.gemini\config\plugins\task-tracke
 agy-task-tracker/
 ├── plugin.json                     # Antigravity 插件清单
 ├── hooks.json                      # 6 大生命周期 Hook 配置
-├── mcp_config.json                 # MCP App 服务注册配置
-├── rules/AGENTS.md                 # 每轮对话自动显示进度规则
+├── rules/AGENTS.md                 # 主窗口原生进度与思考规划规则
 ├── assets/logo.svg                 # 插件图标
 ├── hooks/progress-hook.mjs         # 轻量只读状态采集器
 ├── lib/
 │   ├── tool-labels.mjs             # 内置工具中英文语义描述
 │   ├── state-store.mjs             # 原子化状态存储 (~/.agy-task-tracker)
-│   ├── transcript-parser.mjs       # transcript.jsonl 增量缓存解析器
+│   ├── transcript-parser.mjs       # transcript.jsonl 增量解析与思考流提取
 │   └── progress-aggregator.mjs     # Hook + Transcript 状态融合引擎
-├── mcp/
-│   ├── server.mjs                  # 零依赖 Stdio MCP App 服务端
-│   └── widget.html                 # 打包后的单文件内嵌进度卡片
-├── ui-src/
-│   ├── widget.js                   # MCP App 前端源码 (@modelcontextprotocol/ext-apps)
-│   └── build-widget.mjs            # esbuild 单文件打包脚本
 ├── sidecars/monitor/
 │   ├── sidecar.json                # 侧边栏 UI 注册配置
 │   ├── server.mjs                  # Sidecar 后端服务 (含独立预览模式)
 │   ├── index.html / styles.css / app.js
 ├── skills/task-tracker/SKILL.md    # 快捷唤起技能
 ├── scripts/install.mjs             # 一键跨平台安装/更新脚本
-└── test/verify.mjs                 # 端到端自动化测试 (Hook + Sidecar + MCP)
+└── test/verify.mjs                 # 自动化测试 (思考流解析 + Hook + Sidecar)
 ```
 
 ## 🧪 本地开发与测试
 
 ```bash
-# 运行全部单元测试、Sidecar HTTP 测试与 MCP App 协议测试
+# 运行全部自动化测试
 node test/verify.mjs
 
 # 独立启动右侧看板预览服务（可在浏览器调试 UI）
 node sidecars/monitor/server.mjs --standalone
-
-# 如修改了 ui-src/widget.js，重新打包单文件 MCP 卡片
-npm install
-npm run build:widget
 
 # 同步更新到本机 Antigravity
 node scripts/install.mjs

@@ -1,8 +1,8 @@
 {
   "name": "task-tracker",
-  "displayName": "任务进度看板",
-  "version": "1.2.0",
-  "description": "在主对话窗口每轮自动展示实时进度卡片，并在右侧边栏常驻监控任务阶段、步骤进度条、运行中工具耗时与操作明细，告别模糊的 working 状态。",
+  "displayName": "任务进度与思考看板",
+  "version": "2.0.0",
+  "description": "实时可视化展示 Antigravity 的任务进度、阶段步骤清单以及模型的深度思考与规划过程，告别模糊的 working 黑盒等待。",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Aaron-Lee",
@@ -11,8 +11,8 @@
   "homepage": "https://github.com/Aaron-Lee224/agy-task-tracker",
   "repository": "https://github.com/Aaron-Lee224/agy-task-tracker",
   "suggestedPrompts": [
-    "在对话窗口嵌入实时任务进度卡片并开始执行任务",
-    "打开右侧任务进度看板，实时查看当前任务与子代理耗时",
-    "检查任务进度插件的规则、Hook 与实时面板状态"
+    "打开任务进度与思考看板，实时查看当前思考规划与任务进度",
+    "查看当前对话及子代理的思考过程与阶段进度",
+    "检查任务进度插件的运行状态"
   ]
 }

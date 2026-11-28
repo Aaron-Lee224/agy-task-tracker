@@ -16,16 +16,17 @@ const DEST_ROOT = path.join(os.homedir(), ".gemini", "config", "plugins", "task-
 const INCLUDE_ENTRIES = [
   "plugin.json",
   "hooks.json",
-  "mcp_config.json",
   "README.md",
   "assets",
   "hooks",
   "lib",
-  "mcp",
   "rules",
   "sidecars",
   "skills"
 ];
+
+// Clean up legacy v1.x inline-card MCP files if upgrading from an older version
+const LEGACY_PRUNE_ENTRIES = ["mcp_config.json", "mcp"];
 
 function copyRecursive(src, dst) {
   const stat = fs.statSync(src);
@@ -41,6 +42,15 @@ function copyRecursive(src, dst) {
 }
 
 fs.mkdirSync(DEST_ROOT, { recursive: true });
+
+for (const legacy of LEGACY_PRUNE_ENTRIES) {
+  const target = path.join(DEST_ROOT, legacy);
+  if (fs.existsSync(target)) {
+    fs.rmSync(target, { recursive: true, force: true });
+    console.log(`Removed legacy v1 entry: ${legacy}`);
+  }
+}
+
 for (const rel of INCLUDE_ENTRIES) {
   const srcPath = path.join(SRC_ROOT, rel);
   const dstPath = path.join(DEST_ROOT, rel);
