@@ -762,14 +762,52 @@
           const stCls = ev.status === "running" ? "running" : ev.status === "error" ? "error" : "done";
           const stText = ev.status === "running" ? t("statusRunning") : ev.status === "error" ? t("statusError") : t("statusDone");
           const expanded = state.expandedOps.has(ev.id);
-          const hasDetails = Boolean(ev.detail || ev.command || ev.filePath || ev.error);
-          const detailHtml =
-            expanded && hasDetails
-              ? `<div class="tl-detail">
-                  ${ev.detail ? `<div>${escapeHtml(ev.detail)}</div>` : ""}
-                  ${ev.error ? `<div class="tl-detail-err">${escapeHtml(ev.error)}</div>` : ""}
-                </div>`
-              : "";
+          const ch = ev.change || null;
+          const diffBadge =
+            ch && ch.kind === "diff"
+              ? `<span class="tl-diff-stat"><span class="tl-diff-add-num">+${ch.added || 0}</span><span class="tl-diff-del-num">-${ch.removed || 0}</span></span>`
+              : ch && ch.kind === "write"
+                ? `<span class="tl-diff-stat"><span class="tl-diff-add-num">+${ch.lineCount || 0}L</span></span>`
+                : "";
+          const hasDetails = Boolean(ev.detail || ev.command || ev.filePath || ev.error || ch || ev.outputPreview);
+          let detailHtml = "";
+          if (expanded && hasDetails) {
+            const parts = [];
+            if (ev.filePath) {
+              parts.push(`<div class="tl-detail-path">📄 ${escapeHtml(ev.filePath)}</div>`);
+            } else if (ev.detail && (!ch || ch.kind !== "command")) {
+              parts.push(`<div class="tl-detail-path">${escapeHtml(ev.detail)}</div>`);
+            }
+            if (ch && ch.kind === "diff" && Array.isArray(ch.lines) && ch.lines.length > 0) {
+              const rows = ch.lines
+                .map((ln) => {
+                  const prefix = ln.type === "add" ? "+ " : ln.type === "del" ? "- " : "  ";
+                  return `<div class="diff-line is-${ln.type}">${escapeHtml(prefix + ln.text)}</div>`;
+                })
+                .join("");
+              const headText =
+                state.lang === "zh"
+                  ? `变更内容（+${ch.added || 0} / -${ch.removed || 0} 行${ch.truncated ? " · 已截断" : ""}）`
+                  : `Changes (+${ch.added || 0} / -${ch.removed || 0} lines${ch.truncated ? " · truncated" : ""})`;
+              parts.push(`<div class="diff-box"><div class="diff-box-head">${escapeHtml(headText)}</div>${rows}</div>`);
+            } else if (ch && ch.kind === "write" && Array.isArray(ch.lines) && ch.lines.length > 0) {
+              const rows = ch.lines.map((ln) => `<div class="diff-line is-add">${escapeHtml("+ " + ln)}</div>`).join("");
+              const headText =
+                state.lang === "zh"
+                  ? `写入内容（共 ${ch.lineCount || ch.lines.length} 行${ch.truncated ? " · 仅展示前 24 行" : ""}）`
+                  : `Written content (${ch.lineCount || ch.lines.length} lines${ch.truncated ? " · first 24 shown" : ""})`;
+              parts.push(`<div class="diff-box"><div class="diff-box-head">${escapeHtml(headText)}</div>${rows}</div>`);
+            } else if (ch && ch.kind === "command" && ch.fullCommand) {
+              parts.push(`<div class="tl-output-box">$ ${escapeHtml(ch.fullCommand)}</div>`);
+            }
+            if (ev.outputPreview) {
+              parts.push(`<div class="tl-output-box">${escapeHtml(ev.outputPreview)}</div>`);
+            }
+            if (ev.error) {
+              parts.push(`<div class="tl-detail-err">${escapeHtml(ev.error)}</div>`);
+            }
+            detailHtml = `<div class="tl-detail">${parts.join("")}</div>`;
+          }
           return `
             <div class="tl-item is-${stCls}" data-id="${escapeHtml(ev.id)}">
               <div class="tl-head">
@@ -778,6 +816,7 @@
                   <span class="tl-label" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
                 </div>
                 <div class="tl-right">
+                  ${diffBadge}
                   <span class="tl-dur">${formatDurationShort(ev.durationMs || 0)}</span>
                   <span class="tl-status ${stCls}">${escapeHtml(stText)}</span>
                 </div>

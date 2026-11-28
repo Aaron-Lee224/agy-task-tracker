@@ -107,11 +107,28 @@ function sanitizeToolCall(rawTc) {
     "Role",
     "TypeName",
     "Action",
-    "Description"
+    "Description",
+    "Target",
+    "Replacement",
+    "TargetContent",
+    "ReplacementContent",
+    "Content",
+    "CodeContent",
+    "ReplacementChunks"
   ]) {
     if (args[key] !== undefined) {
       const val = args[key];
-      compactArgs[key] = typeof val === "string" ? val.slice(0, 320) : val;
+      const maxLen =
+        key === "Target" ||
+        key === "Replacement" ||
+        key === "TargetContent" ||
+        key === "ReplacementContent" ||
+        key === "Content" ||
+        key === "CodeContent" ||
+        key === "CommandLine"
+          ? 2400
+          : 320;
+      compactArgs[key] = typeof val === "string" ? val.slice(0, maxLen) : val;
     }
   }
   return {

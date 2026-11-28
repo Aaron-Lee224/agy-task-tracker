@@ -229,7 +229,18 @@ applyHookEvent(
   t0 + 10600
 );
 applyHookEvent(
-  { conversationId: convId, toolCall: { id: "par_2", name: "edit_file", args: { Path: "d:/demo/a.js" } } },
+  {
+    conversationId: convId,
+    toolCall: {
+      id: "par_2",
+      name: "edit_file",
+      args: {
+        Path: "d:/demo/a.js",
+        Target: "const timeout = 30000;\nexport default timeout;",
+        Replacement: "const timeout = 3000;\nconst retries = 2;\nexport default timeout;"
+      }
+    }
+  },
   "PreToolUse",
   t0 + 10601
 );
@@ -240,6 +251,9 @@ assert.equal(parPayload.snapshot.steps[0].status, "in_progress");
 assert.equal(parPayload.snapshot.steps[1].status, "pending");
 assert.equal(parPayload.snapshot.steps[2].status, "pending");
 assert.equal(parPayload.snapshot.activeTools.length, 1);
+assert.equal(parPayload.snapshot.timeline[0].change.kind, "diff");
+assert.equal(parPayload.snapshot.timeline[0].change.added, 2);
+assert.equal(parPayload.snapshot.timeline[0].change.removed, 1);
 
 applyHookEvent(
   { conversationId: convId, toolCall: { id: "par_3", name: "update_focus", args: { focus: "【阶段 2/3 · 验证】运行校验" } } },
