@@ -442,6 +442,27 @@
     $("conv-follow-btn").classList.toggle("hidden", !showFollow);
   }
 
+  function patchHtmlPreserveScroll(container, html) {
+    if (container.dataset.lastHtml === html) return;
+    const saved = new Map();
+    container.querySelectorAll("[data-scroll-key]").forEach((el) => {
+      if (el.scrollTop > 0 || el.scrollLeft > 0) {
+        saved.set(el.dataset.scrollKey, { top: el.scrollTop, left: el.scrollLeft });
+      }
+    });
+    container.innerHTML = html;
+    container.dataset.lastHtml = html;
+    if (saved.size > 0) {
+      container.querySelectorAll("[data-scroll-key]").forEach((el) => {
+        const pos = saved.get(el.dataset.scrollKey);
+        if (pos) {
+          el.scrollTop = pos.top;
+          el.scrollLeft = pos.left;
+        }
+      });
+    }
+  }
+
   function renderThinkingFeed(snap, phase) {
     const entries = Array.isArray(snap.thinkingEntries) ? snap.thinkingEntries : [];
     $("thinking-count").textContent = String(entries.length);
@@ -467,7 +488,7 @@
     const emptyEl = $("thinking-empty");
     if (entries.length === 0) {
       emptyEl.classList.toggle("hidden", isReasoning);
-      listEl.innerHTML = "";
+      patchHtmlPreserveScroll(listEl, "");
       return;
     }
 
@@ -477,7 +498,7 @@
       void requestTranslations(reversed, state.thinkLang);
     }
 
-    listEl.innerHTML = reversed
+    const thinkingHtml = reversed
       .map((entry, revIdx) => {
         const seqNum = entries.length - revIdx;
         const isLatest = revIdx === 0;
@@ -563,6 +584,7 @@
         `;
       })
       .join("");
+    patchHtmlPreserveScroll(listEl, thinkingHtml);
   }
 
   function renderSnapshot(data) {
@@ -685,7 +707,7 @@
       bar.style.width = `${pct}%`;
       bar.classList.toggle("is-complete", doneCount === steps.length);
 
-      stepsList.innerHTML = steps
+      const stepsHtml = steps
         .map((s, idx) => {
           const st = s.status || "pending";
           const title = state.lang === "zh" ? s.titleZh || s.title : s.titleEn || s.title;
@@ -700,12 +722,13 @@
             </li>`;
         })
         .join("");
+      patchHtmlPreserveScroll(stepsList, stepsHtml);
     } else {
       stepsEmpty.classList.remove("hidden");
       srcTag.classList.add("hidden");
       $("steps-progress-text").textContent = "0 / 0";
       $("steps-progress-bar").style.width = "0%";
-      stepsList.innerHTML = "";
+      patchHtmlPreserveScroll(stepsList, "");
     }
 
     // Subagents
@@ -755,7 +778,7 @@
     const cats = I18N[state.lang].cats;
     if (filtered.length > 0) {
       tlEmpty.classList.add("hidden");
-      tlList.innerHTML = filtered
+      const tlHtml = filtered
         .map((ev) => {
           const label = state.lang === "zh" ? ev.zh : ev.en;
           const catLabel = cats[ev.category] || cats.tool;
@@ -789,19 +812,19 @@
                 state.lang === "zh"
                   ? `变更内容（+${ch.added || 0} / -${ch.removed || 0} 行${ch.truncated ? " · 已截断" : ""}）`
                   : `Changes (+${ch.added || 0} / -${ch.removed || 0} lines${ch.truncated ? " · truncated" : ""})`;
-              parts.push(`<div class="diff-box"><div class="diff-box-head">${escapeHtml(headText)}</div>${rows}</div>`);
+              parts.push(`<div class="diff-box" data-scroll-key="${escapeHtml(ev.id)}:diff"><div class="diff-box-head">${escapeHtml(headText)}</div>${rows}</div>`);
             } else if (ch && ch.kind === "write" && Array.isArray(ch.lines) && ch.lines.length > 0) {
               const rows = ch.lines.map((ln) => `<div class="diff-line is-add">${escapeHtml("+ " + ln)}</div>`).join("");
               const headText =
                 state.lang === "zh"
                   ? `写入内容（共 ${ch.lineCount || ch.lines.length} 行${ch.truncated ? " · 仅展示前 24 行" : ""}）`
                   : `Written content (${ch.lineCount || ch.lines.length} lines${ch.truncated ? " · first 24 shown" : ""})`;
-              parts.push(`<div class="diff-box"><div class="diff-box-head">${escapeHtml(headText)}</div>${rows}</div>`);
+              parts.push(`<div class="diff-box" data-scroll-key="${escapeHtml(ev.id)}:write"><div class="diff-box-head">${escapeHtml(headText)}</div>${rows}</div>`);
             } else if (ch && ch.kind === "command" && ch.fullCommand) {
-              parts.push(`<div class="tl-output-box">$ ${escapeHtml(ch.fullCommand)}</div>`);
+              parts.push(`<div class="tl-output-box" data-scroll-key="${escapeHtml(ev.id)}:cmd">$ ${escapeHtml(ch.fullCommand)}</div>`);
             }
             if (ev.outputPreview) {
-              parts.push(`<div class="tl-output-box">${escapeHtml(ev.outputPreview)}</div>`);
+              parts.push(`<div class="tl-output-box" data-scroll-key="${escapeHtml(ev.id)}:out">${escapeHtml(ev.outputPreview)}</div>`);
             }
             if (ev.error) {
               parts.push(`<div class="tl-detail-err">${escapeHtml(ev.error)}</div>`);
@@ -825,9 +848,10 @@
             </div>`;
         })
         .join("");
+      patchHtmlPreserveScroll(tlList, tlHtml);
     } else {
       tlEmpty.classList.remove("hidden");
-      tlList.innerHTML = "";
+      patchHtmlPreserveScroll(tlList, "");
     }
 
     // Metrics
@@ -1003,6 +1027,8 @@
   });
 
   $("timeline-list").addEventListener("click", (e) => {
+    // Do not collapse the card when scrolling, dragging scrollbar, or selecting text inside detail/diff boxes
+    if (e.target.closest(".tl-detail")) return;
     const item = e.target.closest(".tl-item");
     if (!item || !item.dataset.id) return;
     const id = item.dataset.id;
