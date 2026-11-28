@@ -1,8 +1,8 @@
 {
   "name": "task-tracker",
   "displayName": "任务进度与思考看板",
-  "version": "2.0.0",
-  "description": "实时可视化展示 Antigravity 的任务进度、阶段步骤清单以及模型的深度思考与规划过程，告别模糊的 working 黑盒等待。",
+  "version": "2.1.0",
+  "description": "在主对话窗口以清爽高颜值的结构化思考进度流替代模糊 Working，并在右侧边栏实时可视化任务进度与完整思考规划过程。",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Aaron-Lee",
