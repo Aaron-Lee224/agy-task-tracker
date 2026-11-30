@@ -138,16 +138,11 @@ function sanitizeToolCall(rawTc) {
   };
 }
 
-const FOCUS_REMINDER_TEXT =
-  "[task-tracker 强制流程展示] 只要本轮回复需要调用任意工具（含查代码/读文件/跑命令），严禁静默调用：1) 每次调用工具并行调用 update_focus(\"【阶段 k/N · 动作】具体内容\")；2) 禁止调用 update_steps；3) 必须随工具在回复正文输出彩色进度块（第1批工具前用 > [!NOTE] 🧠 阶段 1/N · 思考与规划，推进用 > [!IMPORTANT] ⚡，完成用 > [!TIP] ✅）。仅 0 工具调用的纯闲聊可跳过。";
-
-const FOCUS_URGENT_REMINDER_TEXT =
-  "[task-tracker 纠偏] 检测到上一批工具调用遗漏了 update_focus 与彩色进度块。从本步起必须并行调用 update_focus 并输出 > [!IMPORTANT] ⚡ 推进块，最终回复顶部输出 > [!TIP] ✅ 完成块。";
-
 export function applyHookEvent(payload, explicitEvent = "", nowMs = Date.now()) {
   const eventName = explicitEvent || resolveEventName(payload);
   const convId = resolveConversationId(payload);
-  if (!convId || !eventName) return { state: null, hookOutput: defaultOutputForEvent(eventName) };
+  const hookOutput = defaultOutputForEvent(eventName);
+  if (!convId || !eventName) return { state: null, hookOutput };
 
   const parentId = String(
     payload.parentConversationId ||
@@ -180,56 +175,9 @@ export function applyHookEvent(payload, explicitEvent = "", nowMs = Date.now()) 
       : {})
   };
 
-  let hookOutput = defaultOutputForEvent(eventName);
-  let remindedInv;
-
-  if (eventName === "PreInvocation" && !isSubagent) {
-    const prevState = readConversationState(convId);
-    const invNum = Number(payload.invocationNum);
-    const initialSteps = Number(payload.initialNumSteps);
-    const isFreshTurnEntry = Number.isFinite(invNum) ? invNum === 0 : !prevState || prevState.phase !== "thinking";
-    const isLongChat = Number.isFinite(initialSteps) && initialSteps >= 12;
-    const prevSkipped = Boolean(prevState?.prevTurnHadTools && !prevState?.prevTurnHadFocus);
-    const currentTurnAlreadyFocused = Boolean(prevState?.liveFocus) || (prevState?.focusMilestones?.length || 0) > 0;
-    const currentTurnUsedTools = (prevState?.events?.length || 0) > 0;
-
-    if (isFreshTurnEntry && (!prevState || prevSkipped || isLongChat || !prevState.hasEverUsedFocus) && !prevState?.currentTurnRemindedInv0) {
-      remindedInv = 0;
-      hookOutput =
-        JSON.stringify({
-          injectSteps: [
-            {
-              systemMessage: {
-                systemMessage: FOCUS_REMINDER_TEXT
-              }
-            }
-          ]
-        }) + "\n";
-    } else if (
-      Number.isFinite(invNum) &&
-      invNum === 1 &&
-      currentTurnUsedTools &&
-      !currentTurnAlreadyFocused &&
-      !prevState?.currentTurnRemindedInv1
-    ) {
-      remindedInv = 1;
-      hookOutput =
-        JSON.stringify({
-          injectSteps: [
-            {
-              systemMessage: {
-                systemMessage: FOCUS_URGENT_REMINDER_TEXT
-              }
-            }
-          ]
-        }) + "\n";
-    }
-  }
-
   appendHookEvent(convId, {
     ts: nowMs,
     event: eventName,
-    ...(remindedInv !== undefined ? { remindedInv } : {}),
     payload: compactPayload
   });
   return { state: readConversationState(convId), hookOutput };

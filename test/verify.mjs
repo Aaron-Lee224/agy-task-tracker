@@ -209,30 +209,15 @@ st = applyHookEvent(
 ).state;
 assert.equal(st.phase, "done");
 
-// 2c. Verify PreInvocation cross-window enforcement reminder
+// 2c. Verify PreInvocation remains completely silent (no noisy injectSteps UI box in chat)
 const longConvId = "long-other-conv-9999";
 const longRes0 = applyHookEvent(
   { conversationId: longConvId, invocationNum: 0, initialNumSteps: 120, lastUserInput: "解释模块原理" },
   "PreInvocation",
   t0 + 5000
 );
-const longInjected = JSON.parse(longRes0.hookOutput);
-assert.ok(Array.isArray(longInjected.injectSteps) && longInjected.injectSteps.length === 1);
-assert.ok(longInjected.injectSteps[0].systemMessage.systemMessage.includes("update_focus"));
-
-// Should NOT re-inject on same turn inv 0 if already reminded, and should NEVER inject for subagents
-const longResDup = applyHookEvent(
-  { conversationId: longConvId, invocationNum: 0, initialNumSteps: 120, lastUserInput: "解释模块原理" },
-  "PreInvocation",
-  t0 + 5050
-);
-assert.equal(longResDup.hookOutput.trim(), "{}");
-const subRes = applyHookEvent(
-  { conversationId: "subagent-conv-8888", parentConversationId: longConvId, invocationNum: 0, initialNumSteps: 50 },
-  "PreInvocation",
-  t0 + 5100
-);
-assert.equal(subRes.hookOutput.trim(), "{}");
+assert.equal(longRes0.hookOutput.trim(), "{}");
+assert.equal(longRes0.state.phase, "thinking");
 
 // 2b. Regression test: when a NEW turn starts via PreInvocation BEFORE transcript.jsonl flushes,
 // aggregator must IMMEDIATELY clear previous turn's completed steps/thinking (zero stale bleed!)
