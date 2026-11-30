@@ -25,6 +25,10 @@
           <span class="live-dot"></span>
           <span id="live-pill-text">已连接</span>
         </span>
+        <button id="version-btn" type="button" class="version-pill" title="检查与管理插件自动更新">
+          <span id="version-dot" class="version-dot hidden" aria-hidden="true"></span>
+          <span id="version-label">v--</span>
+        </button>
       </div>
       <div class="topbar-right">
         <button id="handoff-open-btn" type="button" class="chip-btn chip-btn-accent" title="将本窗口所有对话生成交接文档（可复制或下载）">📋 交接文档</button>
@@ -191,6 +195,39 @@
         </div>
         <div id="handoff-toast" class="handoff-toast hidden"></div>
         <textarea id="handoff-preview" class="handoff-preview" spellcheck="false" aria-label="交接文档预览"></textarea>
+      </div>
+    </div>
+
+    <!-- Auto Update Modal -->
+    <div id="update-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+      <div class="modal-card modal-card-sm">
+        <div class="modal-head">
+          <div class="modal-title-group">
+            <h2 id="update-modal-title" class="modal-title">🔄 检查与自动更新</h2>
+            <span id="update-badge" class="subtle-pill">--</span>
+          </div>
+          <button id="update-close-btn" type="button" class="chip-btn" aria-label="关闭">✕</button>
+        </div>
+        <div class="update-info-grid">
+          <div class="update-info-item">
+            <span id="lbl-upd-cur" class="metric-label">当前版本</span>
+            <span id="val-upd-cur" class="metric-value">--</span>
+          </div>
+          <div class="update-info-item">
+            <span id="lbl-upd-latest" class="metric-label">GitHub 最新版</span>
+            <span id="val-upd-latest" class="metric-value">--</span>
+          </div>
+        </div>
+        <label class="update-toggle-row">
+          <span id="lbl-upd-auto" class="update-toggle-text">后台检测到新版本时自动更新并热重启</span>
+          <input id="update-auto-toggle" type="checkbox" />
+        </label>
+        <div class="modal-actions">
+          <button id="update-check-btn" type="button" class="action-btn">🔍 立即检查</button>
+          <button id="update-apply-btn" type="button" class="action-btn is-primary hidden">⬆️ 立即更新</button>
+        </div>
+        <div id="update-status-msg" class="handoff-toast hidden"></div>
+        <div id="update-meta-foot" class="update-meta-foot"></div>
       </div>
     </div>
   </div>

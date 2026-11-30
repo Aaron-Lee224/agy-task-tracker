@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { applyHookEvent } from "../hooks/progress-hook.mjs";
 import { getProgressPayload } from "../lib/progress-aggregator.mjs";
 import { parseTranscriptFile } from "../lib/transcript-parser.mjs";
 import { detectTextLang, translateText } from "../lib/translator.mjs";
+import { compareSemver, createPluginUpdateManager, extractTarGzFiles } from "../lib/updater.mjs";
 import { createStandaloneServer } from "../sidecars/monitor/server.mjs";
 
 const tmpStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-tt-test-"));
@@ -150,7 +152,7 @@ let st = applyHookEvent(
   { conversationId: convId, invocationNum: 1, lastUserInput: "排查登录超时并优化缓存", transcriptPath: fakeTxPath },
   "PreInvocation",
   t0 + 200
-);
+).state;
 assert.equal(st.phase, "thinking");
 
 applyHookEvent(
@@ -184,7 +186,7 @@ st = applyHookEvent(
   },
   "PreToolUse",
   t0 + 600
-);
+).state;
 assert.equal(st.phase, "running_tool");
 
 let payload = getProgressPayload(convId, "", t0 + 2600);
@@ -197,15 +199,40 @@ st = applyHookEvent(
   { conversationId: convId, stepIdx: 5, toolCall: { id: "call_cmd_1", name: "run_command" } },
   "PostToolUse",
   t0 + 3000
-);
+).state;
 assert.equal(st.phase, "thinking");
 
 st = applyHookEvent(
   { conversationId: convId, terminationReason: "NO_TOOL_CALL" },
   "Stop",
   t0 + 4000
-);
+).state;
 assert.equal(st.phase, "done");
+
+// 2c. Verify PreInvocation cross-window enforcement reminder
+const longConvId = "long-other-conv-9999";
+const longRes0 = applyHookEvent(
+  { conversationId: longConvId, invocationNum: 0, initialNumSteps: 120, lastUserInput: "解释模块原理" },
+  "PreInvocation",
+  t0 + 5000
+);
+const longInjected = JSON.parse(longRes0.hookOutput);
+assert.ok(Array.isArray(longInjected.injectSteps) && longInjected.injectSteps.length === 1);
+assert.ok(longInjected.injectSteps[0].systemMessage.systemMessage.includes("update_focus"));
+
+// Should NOT re-inject on same turn inv 0 if already reminded, and should NEVER inject for subagents
+const longResDup = applyHookEvent(
+  { conversationId: longConvId, invocationNum: 0, initialNumSteps: 120, lastUserInput: "解释模块原理" },
+  "PreInvocation",
+  t0 + 5050
+);
+assert.equal(longResDup.hookOutput.trim(), "{}");
+const subRes = applyHookEvent(
+  { conversationId: "subagent-conv-8888", parentConversationId: longConvId, invocationNum: 0, initialNumSteps: 50 },
+  "PreInvocation",
+  t0 + 5100
+);
+assert.equal(subRes.hookOutput.trim(), "{}");
 
 // 2b. Regression test: when a NEW turn starts via PreInvocation BEFORE transcript.jsonl flushes,
 // aggregator must IMMEDIATELY clear previous turn's completed steps/thinking (zero stale bleed!)
@@ -314,6 +341,89 @@ try {
   assert.ok(hoJson.markdown.includes("排查登录超时并优化缓存"));
   assert.ok(hoJson.markdown.includes("auth.js"));
   assert.ok(hoJson.stats.turns >= 1);
+
+  // 5. Verify GitHub Updater (SemVer, pure-Node tar.gz extraction, check + install + /api/update/*)
+  assert.equal(compareSemver("2.8.0", "2.7.1"), 1);
+  assert.equal(compareSemver("2.8.0", "2.8.0"), 0);
+  assert.equal(compareSemver("2.7.9", "2.8.0"), -1);
+
+  function buildSyntheticTarGz(fileMap) {
+    const chunks = [];
+    for (const [name, content] of Object.entries(fileMap)) {
+      const data = Buffer.from(content, "utf8");
+      const hdr = Buffer.alloc(512, 0);
+      hdr.write(name, 0, Math.min(name.length, 100), "utf8");
+      hdr.write("0000644\0", 100, 8, "utf8");
+      hdr.write("0000000\0", 108, 8, "utf8");
+      hdr.write("0000000\0", 116, 8, "utf8");
+      hdr.write(data.length.toString(8).padStart(11, "0") + "\0", 124, 12, "utf8");
+      hdr.write("00000000000\0", 136, 12, "utf8");
+      hdr.fill(" ", 148, 156);
+      hdr.write("0", 156, 1, "utf8");
+      hdr.write("ustar\0", 257, 6, "utf8");
+      hdr.write("00", 263, 2, "utf8");
+      let sum = 0;
+      for (let i = 0; i < 512; i++) sum += hdr[i];
+      hdr.write(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "utf8");
+      chunks.push(hdr);
+      chunks.push(data);
+      const rem = data.length % 512;
+      if (rem !== 0) chunks.push(Buffer.alloc(512 - rem, 0));
+    }
+    chunks.push(Buffer.alloc(1024, 0));
+    return zlib.gzipSync(Buffer.concat(chunks));
+  }
+
+  const fakeInstallRoot = path.join(tmpStateDir, "installed-plugin");
+  fs.mkdirSync(path.join(fakeInstallRoot, "sidecars/monitor"), { recursive: true });
+  fs.writeFileSync(path.join(fakeInstallRoot, "plugin.json"), JSON.stringify({ name: "task-tracker", version: "2.7.0" }), "utf8");
+  const fakeTarGz = buildSyntheticTarGz({
+    "agy-task-tracker-main/plugin.json": JSON.stringify({ name: "task-tracker", version: "2.9.0" }),
+    "agy-task-tracker-main/hooks.json": "{}",
+    "agy-task-tracker-main/hooks/progress-hook.mjs": "// v2.9.0",
+    "agy-task-tracker-main/sidecars/monitor/sidecar.json": JSON.stringify({ command: "node", args: ["server.mjs"] }),
+    "agy-task-tracker-main/sidecars/monitor/server.mjs": "// v2.9.0"
+  });
+  const parsedTar = extractTarGzFiles(fakeTarGz);
+  assert.equal(parsedTar.has("plugin.json"), true);
+  assert.equal(parsedTar.has("sidecars/monitor/server.mjs"), true);
+
+  let restartTriggered = false;
+  const mockMgr = createPluginUpdateManager({
+    pluginRoot: fakeInstallRoot,
+    onRestartRequired: () => { restartTriggered = true; },
+    fetchImpl: async (url) => {
+      if (String(url).includes("plugin.json")) {
+        return new Response(JSON.stringify({ name: "task-tracker", version: "2.9.0" }), { status: 200 });
+      }
+      return new Response(fakeTarGz, { status: 200 });
+    }
+  });
+  const chk = await mockMgr.checkForUpdate({ fresh: true });
+  assert.equal(chk.ok, true);
+  assert.equal(chk.hasUpdate, true);
+  assert.equal(chk.latestVersion, "2.9.0");
+  const updRes = await mockMgr.applyUpdate();
+  assert.equal(updRes.ok, true);
+  assert.equal(updRes.updated, true);
+  assert.equal(updRes.version, "2.9.0");
+  assert.equal(restartTriggered, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fakeInstallRoot, "plugin.json"), "utf8")).version, "2.9.0");
+
+  // Also test /api/update/status & /api/update/config on the standalone server
+  const updStatusRes = await fetch(`http://127.0.0.1:${port}/api/update/status`, { method: "POST", body: "{}" });
+  assert.equal(updStatusRes.status, 200);
+  const updStatusJson = await updStatusRes.json();
+  assert.equal(updStatusJson.ok, true);
+  assert.ok(updStatusJson.currentVersion);
+  const updCfgRes = await fetch(`http://127.0.0.1:${port}/api/update/config`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ autoInstall: true })
+  });
+  assert.equal(updCfgRes.status, 200);
+  const updCfgJson = await updCfgRes.json();
+  assert.equal(updCfgJson.autoInstall, true);
 } finally {
   server.close();
   fs.rmSync(tmpStateDir, { recursive: true, force: true });

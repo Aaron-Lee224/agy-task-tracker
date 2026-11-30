@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildHandoffDocument } from "../../lib/handoff-builder.mjs";
 import { getProgressPayload } from "../../lib/progress-aggregator.mjs";
 import { translateBatch } from "../../lib/translator.mjs";
+import { createPluginUpdateManager } from "../../lib/updater.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,7 +32,8 @@ function getWatchFiles() {
     path.resolve(__dirname, "../../lib/tool-labels.mjs"),
     path.resolve(__dirname, "../../lib/state-store.mjs"),
     path.resolve(__dirname, "../../lib/translator.mjs"),
-    path.resolve(__dirname, "../../lib/handoff-builder.mjs")
+    path.resolve(__dirname, "../../lib/handoff-builder.mjs"),
+    path.resolve(__dirname, "../../lib/updater.mjs")
   ];
 }
 
@@ -69,6 +71,13 @@ function handleHandoffRequest(rawData, defaultConvId = "") {
   return buildHandoffDocument(targetId, { lang, nowMs: Date.now() });
 }
 
+function createServerUpdateManager(onRestartRequired = null) {
+  return createPluginUpdateManager({
+    pluginRoot: path.resolve(__dirname, "../.."),
+    onRestartRequired
+  });
+}
+
 async function loadSidecarSdk() {
   try {
     return await import("sidecar_sdk");
@@ -96,6 +105,17 @@ async function startWithSidecarSdk() {
   if (!SidecarApp) return false;
 
   const app = new SidecarApp();
+
+  let restartScheduled = false;
+  const scheduleRestart = () => {
+    if (restartScheduled) return;
+    restartScheduled = true;
+    const t = setTimeout(() => {
+      Promise.resolve(app.close?.()).finally(() => process.exit(0));
+    }, 450);
+    t.unref?.();
+  };
+  const updater = createServerUpdateManager(scheduleRestart);
 
   app.page("/", () => {
     const html = readStatic(path.join(__dirname, "index.html"));
@@ -151,9 +171,25 @@ async function startWithSidecarSdk() {
     "POST"
   );
 
+  app.api("/api/update/status", () => updater.getStatusSnapshot(), "POST");
+  app.api("/api/update/status", () => updater.getStatusSnapshot(), "GET");
+  app.api("/api/update/check", async (rawData) => {
+    const data = rawData && typeof rawData === "object" ? rawData : {};
+    return updater.checkForUpdate({ fresh: data.fresh !== false, mode: data.mode || "manual" });
+  }, "POST");
+  app.api("/api/update/apply", async () => updater.applyUpdate({ automatic: false }), "POST");
+  app.api("/api/update/config", (rawData) => {
+    const data = rawData && typeof rawData === "object" ? rawData : {};
+    return updater.updateSettings({
+      autoCheck: typeof data.autoCheck === "boolean" ? data.autoCheck : undefined,
+      autoInstall: typeof data.autoInstall === "boolean" ? data.autoInstall : undefined
+    });
+  }, "POST");
+
   // Graceful hot-reload on file update (restart_policy: always respawns with new code)
   const bootSig = snapshotMtimes();
   const watchTimer = setInterval(() => {
+    if (updater.getStatusSnapshot().updating || restartScheduled) return;
     const curSig = snapshotMtimes();
     if (curSig !== bootSig && !curSig.split("|").includes("0")) {
       clearInterval(watchTimer);
@@ -167,10 +203,22 @@ async function startWithSidecarSdk() {
 
   await app.run();
   console.log("[task-tracker] sidecar running via sidecar_sdk");
+
+  // Background auto-check on startup (delayed 3s) and every 6 hours
+  const startupUpdateTimer = setTimeout(() => {
+    void updater.runStartupAutoUpdateCycle();
+  }, 3000);
+  startupUpdateTimer.unref?.();
+
+  const periodicUpdateTimer = setInterval(() => {
+    void updater.runStartupAutoUpdateCycle();
+  }, 6 * 60 * 60 * 1000);
+  periodicUpdateTimer.unref?.();
   return true;
 }
 
-export function createStandaloneServer() {
+export function createStandaloneServer({ updateManager = null } = {}) {
+  const updater = updateManager || createServerUpdateManager(null);
   return http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (url.pathname === "/" || url.pathname === "/index.html") {
@@ -258,6 +306,44 @@ export function createStandaloneServer() {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(result));
       return;
+    }
+    if (url.pathname.startsWith("/api/update/")) {
+      const sendJson = (obj, status = 200) => {
+        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(obj));
+      };
+      if (url.pathname === "/api/update/status" && req.method === "GET") {
+        sendJson(updater.getStatusSnapshot());
+        return;
+      }
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (c) => {
+          body += c;
+          if (body.length > 16384) req.destroy();
+        });
+        req.on("end", async () => {
+          let parsed = {};
+          try { parsed = body ? JSON.parse(body) : {}; } catch {}
+          if (url.pathname === "/api/update/status") {
+            sendJson(updater.getStatusSnapshot());
+          } else if (url.pathname === "/api/update/check") {
+            sendJson(await updater.checkForUpdate({ fresh: parsed.fresh !== false, mode: parsed.mode || "manual" }));
+          } else if (url.pathname === "/api/update/apply") {
+            sendJson(await updater.applyUpdate({ automatic: false }));
+          } else if (url.pathname === "/api/update/config") {
+            sendJson(
+              updater.updateSettings({
+                autoCheck: typeof parsed.autoCheck === "boolean" ? parsed.autoCheck : undefined,
+                autoInstall: typeof parsed.autoInstall === "boolean" ? parsed.autoInstall : undefined
+              })
+            );
+          } else {
+            sendJson({ error: "Not found" }, 404);
+          }
+        });
+        return;
+      }
     }
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not found");

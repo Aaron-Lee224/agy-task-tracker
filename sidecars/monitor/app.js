@@ -60,6 +60,22 @@
       handoffDownloaded: "✅ 已触发下载：",
       handoffCopyErr: "自动复制受限，请按 Ctrl+A / Ctrl+C 从下方文本框手动复制",
       handoffStatsFmt: (s) => `共 ${s.turns} 轮对话 · 改 ${s.filesEdited} 文件 · ${s.chars} 字`,
+      updModalTitle: "🔄 检查与自动更新",
+      updCurLbl: "当前版本",
+      updLatestLbl: "GitHub 最新版",
+      updAutoLbl: "检测到新版本时自动静默更新并热重启",
+      updCheckBtn: "🔍 立即检查",
+      updChecking: "检查中...",
+      updApplyBtn: "⬆️ 立即更新到 ",
+      updApplying: "更新中...",
+      updHasNewBadge: "发现新版",
+      updLatestBadge: "已是最新",
+      updUpToDate: "✅ 当前已是最新版本",
+      updAvailableMsg: (v) => `发现 GitHub 新版本 v${v}，点击上方按钮即可一键更新`,
+      updDoneRestart: "✅ 更新完成！正在热重启侧边栏并自动重连...",
+      updReconnected: "✅ 侧边栏已热重启到最新版本！",
+      updLastCheckFmt: (t) => (t ? `上次检查：${t}` : "尚未检查"),
+      updNewPill: (v) => `新版 v${v}`,
       errorTag: "异常",
       inProgressTag: "进行中",
       idleHeadline: "当前暂无进行中的任务",
@@ -148,6 +164,22 @@
       handoffDownloaded: "✅ Downloaded: ",
       handoffCopyErr: "Clipboard blocked; press Ctrl+A / Ctrl+C from the box below.",
       handoffStatsFmt: (s) => `${s.turns} turns · ${s.filesEdited} files edited · ${s.chars} chars`,
+      updModalTitle: "🔄 Plugin Auto-Update",
+      updCurLbl: "Current Version",
+      updLatestLbl: "GitHub Latest",
+      updAutoLbl: "Auto-install & hot-restart when a new version is found",
+      updCheckBtn: "🔍 Check Now",
+      updChecking: "Checking…",
+      updApplyBtn: "⬆️ Update to ",
+      updApplying: "Updating…",
+      updHasNewBadge: "Update Ready",
+      updLatestBadge: "Up to Date",
+      updUpToDate: "✅ You are already on the latest version.",
+      updAvailableMsg: (v) => `New version v${v} is available on GitHub!`,
+      updDoneRestart: "✅ Updated! Hot-restarting sidecar…",
+      updReconnected: "✅ Reconnected on the new version!",
+      updLastCheckFmt: (t) => (t ? `Last checked: ${t}` : "Not checked yet"),
+      updNewPill: (v) => `New v${v}`,
       errorTag: "Error",
       inProgressTag: "Active",
       idleHeadline: "No active task right now",
@@ -199,7 +231,8 @@
     serverOffsetMs: 0,
     pollTimer: null,
     pollInFlight: false,
-    handoffFilename: "handoff.md"
+    handoffFilename: "handoff.md",
+    updateInfo: null
   };
 
   function loadSaved(key, fallback) {
@@ -274,6 +307,12 @@
     $("handoff-copy-btn").textContent = t("handoffCopy");
     $("handoff-download-btn").textContent = t("handoffDownload");
     $("handoff-refresh-btn").textContent = t("handoffRefresh");
+    $("update-modal-title").textContent = t("updModalTitle");
+    $("lbl-upd-cur").textContent = t("updCurLbl");
+    $("lbl-upd-latest").textContent = t("updLatestLbl");
+    $("lbl-upd-auto").textContent = t("updAutoLbl");
+    $("update-check-btn").textContent = t("updCheckBtn");
+    if (state.updateInfo) renderUpdateUi(state.updateInfo);
     $("error-tag").textContent = t("errorTag");
     applyTheme();
   }
@@ -1147,9 +1186,165 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("handoff-modal").classList.contains("hidden")) {
-      $("handoff-modal").classList.add("hidden");
+    if (e.key === "Escape") {
+      if (!$("handoff-modal").classList.contains("hidden")) {
+        $("handoff-modal").classList.add("hidden");
+      }
+      if (!$("update-modal").classList.contains("hidden")) {
+        $("update-modal").classList.add("hidden");
+      }
     }
+  });
+
+  function showUpdateMsg(msg, isErr = false) {
+    const el = $("update-status-msg");
+    if (!msg) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.textContent = msg;
+    el.className = `handoff-toast ${isErr ? "is-err" : ""}`;
+    el.classList.remove("hidden");
+  }
+
+  function renderUpdateUi(info) {
+    if (!info || typeof info !== "object") return;
+    state.updateInfo = info;
+    const cur = info.currentVersion || "--";
+    const latest = info.latestVersion || cur;
+    const hasUpdate = Boolean(info.hasUpdate);
+
+    $("version-btn").classList.toggle("has-update", hasUpdate);
+    $("version-dot").classList.toggle("hidden", !hasUpdate);
+    $("version-label").textContent = hasUpdate ? t("updNewPill")(latest) : `v${cur}`;
+
+    $("val-upd-cur").textContent = `v${cur}`;
+    $("val-upd-latest").textContent = `v${latest}`;
+    $("update-auto-toggle").checked = Boolean(info.autoInstall);
+
+    const badge = $("update-badge");
+    badge.textContent = hasUpdate ? t("updHasNewBadge") : t("updLatestBadge");
+    badge.style.background = hasUpdate ? "var(--purple-soft)" : "var(--green-soft)";
+    badge.style.color = hasUpdate ? "var(--purple)" : "var(--green)";
+
+    const applyBtn = $("update-apply-btn");
+    applyBtn.classList.toggle("hidden", !hasUpdate);
+    if (hasUpdate) applyBtn.textContent = `${t("updApplyBtn")}v${latest}`;
+
+    const timeStr = info.lastCheckAt ? formatClock(info.lastCheckAt) : "";
+    $("update-meta-foot").textContent = t("updLastCheckFmt")(timeStr);
+    if (info.lastError) {
+      showUpdateMsg(info.lastError, true);
+    } else if (hasUpdate) {
+      showUpdateMsg(t("updAvailableMsg")(latest), false);
+    }
+  }
+
+  async function apiPostJson(url, body = {}) {
+    const fetcher = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+    const res = await fetcher(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async function refreshUpdateStatus() {
+    try {
+      const info = await apiPostJson("/api/update/status", {});
+      renderUpdateUi(info);
+    } catch {}
+  }
+
+  async function checkUpdatesManual() {
+    const btn = $("update-check-btn");
+    btn.disabled = true;
+    btn.textContent = t("updChecking");
+    showUpdateMsg("");
+    try {
+      const info = await apiPostJson("/api/update/check", { fresh: true, mode: "manual" });
+      renderUpdateUi(info);
+      if (info.ok && !info.hasUpdate) {
+        showUpdateMsg(t("updUpToDate"), false);
+      }
+    } catch (err) {
+      showUpdateMsg(String(err?.message || err), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t("updCheckBtn");
+    }
+  }
+
+  async function applyUpdateNow() {
+    const applyBtn = $("update-apply-btn");
+    applyBtn.disabled = true;
+    applyBtn.textContent = t("updApplying");
+    try {
+      const res = await apiPostJson("/api/update/apply", {});
+      if (!res?.ok) {
+        showUpdateMsg(res?.error || "Update failed", true);
+        applyBtn.disabled = false;
+        if (state.updateInfo) renderUpdateUi(state.updateInfo);
+        return;
+      }
+      if (!res.updated) {
+        showUpdateMsg(t("updUpToDate"), false);
+        await refreshUpdateStatus();
+        return;
+      }
+      showUpdateMsg(t("updDoneRestart"), false);
+      // Wait for Sidecar respawn and reload UI seamlessly
+      let attempts = 0;
+      const waitRespawn = setInterval(async () => {
+        attempts += 1;
+        try {
+          const info = await apiPostJson("/api/update/status", {});
+          if (info?.currentVersion === res.version || attempts >= 8) {
+            clearInterval(waitRespawn);
+            showUpdateMsg(t("updReconnected"), false);
+            setTimeout(() => location.reload(), 600);
+          }
+        } catch {
+          if (attempts >= 20) clearInterval(waitRespawn);
+        }
+      }, 800);
+    } catch (err) {
+      showUpdateMsg(String(err?.message || err), true);
+      applyBtn.disabled = false;
+      if (state.updateInfo) renderUpdateUi(state.updateInfo);
+    }
+  }
+
+  $("version-btn").addEventListener("click", () => {
+    $("update-modal").classList.remove("hidden");
+    void refreshUpdateStatus();
+  });
+
+  $("update-close-btn").addEventListener("click", () => {
+    $("update-modal").classList.add("hidden");
+  });
+
+  $("update-modal").addEventListener("click", (e) => {
+    if (e.target === $("update-modal")) {
+      $("update-modal").classList.add("hidden");
+    }
+  });
+
+  $("update-check-btn").addEventListener("click", () => {
+    void checkUpdatesManual();
+  });
+
+  $("update-apply-btn").addEventListener("click", () => {
+    void applyUpdateNow();
+  });
+
+  $("update-auto-toggle").addEventListener("change", async (e) => {
+    try {
+      const info = await apiPostJson("/api/update/config", { autoInstall: e.target.checked });
+      renderUpdateUi(info);
+    } catch {}
   });
 
   document.addEventListener("visibilitychange", () => {
@@ -1163,5 +1358,7 @@
   setInterval(() => {
     if (state.themeMode === "auto") applyTheme();
   }, 4000);
+  void refreshUpdateStatus();
+  setInterval(refreshUpdateStatus, 5 * 60 * 1000);
   pollOnce();
 })();
