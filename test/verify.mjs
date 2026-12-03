@@ -409,6 +409,103 @@ try {
   assert.equal(updCfgRes.status, 200);
   const updCfgJson = await updCfgRes.json();
   assert.equal(updCfgJson.autoInstall, true);
+
+  // 6. Verify transient API retry recovery & stale-error clearing
+  const retryConvId = "retry-conv-9876-5432";
+  const retryTxPath = path.join(tmpStateDir, "retry-transcript.jsonl");
+  const r0 = Date.now() - 20 * 60 * 1000;
+  fs.writeFileSync(
+    retryTxPath,
+    [
+      JSON.stringify({
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: new Date(r0).toISOString(),
+        content: "<USER_REQUEST>\n执行流水线标注\n</USER_REQUEST>"
+      }),
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        status: "ERROR",
+        created_at: new Date(r0 + 2000).toISOString(),
+        error: "stream reading error: unexpected EOF",
+        tool_calls: [{ name: "update_focus", args: { focus: '"【阶段 3/5 · 编写工具】准备标注"' } }]
+      }),
+      JSON.stringify({
+        type: "ERROR_MESSAGE",
+        status: "DONE",
+        created_at: new Date(r0 + 11 * 60 * 1000).toISOString(),
+        content: 'API error (attempt 2): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": EOF'
+      })
+    ].join("\n"),
+    "utf8"
+  );
+  const retryTxTime = new Date(r0 + 11 * 60 * 1000);
+  fs.utimesSync(retryTxPath, retryTxTime, retryTxTime);
+
+  applyHookEvent(
+    {
+      conversationId: retryConvId,
+      invocationNum: 1,
+      transcriptPath: retryTxPath,
+      lastUserInput: "执行流水线标注"
+    },
+    "PreInvocation",
+    r0 + 1000
+  );
+  const retryEvPath = path.join(tmpStateDir, "conversations", `${retryConvId}.events.jsonl`);
+  fs.utimesSync(retryEvPath, new Date(r0 + 1000), new Date(r0 + 1000));
+
+  // During active transient retry window (even 11m after PreInvocation), phase must NOT freeze as terminal error
+  const retryingPayload = getProgressPayload(retryConvId, "", r0 + 11 * 60 * 1000 + 30_000);
+  assert.equal(retryingPayload.snapshot.phase, "thinking");
+  assert.equal(retryingPayload.snapshot.lastError, "");
+  assert.equal(retryingPayload.snapshot.turnEndedAt, 0);
+  assert.equal(retryingPayload.snapshot.steps[2].status, "in_progress");
+
+  // If silence exceeds 12m with zero follow-up, transition to error with lastError surfaced
+  const stalledPayload = getProgressPayload(retryConvId, "", r0 + 24 * 60 * 1000);
+  assert.equal(stalledPayload.snapshot.phase, "error");
+  assert.ok(stalledPayload.snapshot.lastError.includes("API error (attempt 2)"));
+  assert.equal(stalledPayload.snapshot.steps[2].status, "failed");
+
+  // When execution recovers via tool error -> next tool -> Stop, lastError clears and steps advance
+  const rRec = r0 + 12 * 60 * 1000;
+  applyHookEvent(
+    { conversationId: retryConvId, transcriptPath: retryTxPath, toolCall: { id: "r_t1", name: "run_command", args: { CommandLine: "echo fail" } } },
+    "PreToolUse",
+    rRec
+  );
+  applyHookEvent(
+    { conversationId: retryConvId, transcriptPath: retryTxPath, toolCall: { id: "r_t1", name: "run_command" }, error: "exit 1" },
+    "PostToolUse",
+    rRec + 500
+  );
+  applyHookEvent(
+    { conversationId: retryConvId, transcriptPath: retryTxPath, toolCall: { id: "r_uf", name: "update_focus", args: { focus: "【阶段 4/5 · 验证】复核输出" } } },
+    "PreToolUse",
+    rRec + 1000
+  );
+  applyHookEvent(
+    { conversationId: retryConvId, transcriptPath: retryTxPath, toolCall: { id: "r_uf", name: "update_focus" } },
+    "PostToolUse",
+    rRec + 1100
+  );
+  const recoveredPayload = getProgressPayload(retryConvId, "", rRec + 1200);
+  assert.equal(recoveredPayload.snapshot.phase, "thinking");
+  assert.equal(recoveredPayload.snapshot.lastError, "");
+  assert.equal(recoveredPayload.snapshot.steps[3].status, "in_progress");
+
+  // Also ensure GENERIC tail after >45s is NOT misclassified as turn "done"
+  const genTxPath = path.join(tmpStateDir, "generic-transcript.jsonl");
+  fs.writeFileSync(
+    genTxPath,
+    JSON.stringify({ type: "GENERIC", status: "DONE", created_at: new Date(r0).toISOString(), content: "ok" }),
+    "utf8"
+  );
+  const genTime = new Date(Date.now() - 90_000);
+  fs.utimesSync(genTxPath, genTime, genTime);
+  const genParsed = parseTranscriptFile(genTxPath);
+  assert.equal(genParsed.inferredPhase, "thinking");
 } finally {
   server.close();
   fs.rmSync(tmpStateDir, { recursive: true, force: true });
